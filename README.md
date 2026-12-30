@@ -13,7 +13,7 @@ Tienda en línea con microservicios para el proyecto final de la Unidad 2 de Sis
 
 ## Levantar todo en una PC
 
-Hace falta Git y Docker con Docker Compose 2.24 o superior (`docker compose version`), unos 6 GB de memoria libre y los puertos 8080 y 15672 sin usar. En Windows, abre Docker Desktop y usa Git Bash.
+Hace falta Git y Docker con Docker Compose 2.20 o superior (`docker compose version`), unos 4 GB de memoria libre y los puertos 8080 y 15672 sin usar. En Windows, abre Docker Desktop y usa Git Bash.
 
 ```bash
 git clone https://github.com/Michu117/pedidos-distribuidos.git
