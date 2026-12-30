@@ -201,6 +201,25 @@ services:
     build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: monitor } }
     environment: { <<: *rabbit, PROCESO: monitor }
 
+  # ---------------------------------------------------------------- Entrada del navegador
+  gateway:
+    container_name: gateway
+    image: pedidos-distribuidos/gateway
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+      args: { VITE_DATOS_EJEMPLO: "${VITE_DATOS_EJEMPLO:-true}" }
+    restart: unless-stopped
+    environment:
+      PEDIDOS_1: pedidos-1:8080
+      PEDIDOS_2: pedidos-2:8080
+      PEDIDOS_3: pedidos-3:8080
+      PEDIDOS_4: pedidos-4:8080
+      INVENTARIO: inventario:8080
+      MONITOR: monitor:8080
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Falta INTERNAL_TOKEN en .env (ver .env.example)}
+    ports: ["8080:8080"]
+
 volumes:
   rabbitmq_datos:
   pedidos_datos:

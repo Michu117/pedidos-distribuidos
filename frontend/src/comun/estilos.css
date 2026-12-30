@@ -1,0 +1,218 @@
+:root {
+  --fondo: #f5f6f8;
+  --papel: #ffffff;
+  --texto: #1d232b;
+  --suave: #57616d;
+  --borde: #d5dae1;
+  --barra: #17324d;
+  --acento: #1f5fbf;
+  --error: #b3261e;
+  --espera: #8a5a00;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+body {
+  margin: 0;
+  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  line-height: 1.5;
+  color: var(--texto);
+  background: var(--fondo);
+}
+
+h1 {
+  margin: 0 0 12px;
+  font-size: 1.6rem;
+}
+
+h2 {
+  margin: 0 0 8px;
+  font-size: 1.05rem;
+}
+
+:focus-visible {
+  outline: 3px solid var(--acento);
+  outline-offset: 2px;
+}
+
+/* Barra superior */
+.barra {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 24px;
+  padding: 10px 20px;
+  color: #fff;
+  background: var(--barra);
+}
+
+.barra :focus-visible {
+  outline-color: #fff;
+}
+
+.marca {
+  font-weight: 700;
+}
+
+.menu {
+  display: flex;
+  gap: 4px;
+}
+
+.menu a {
+  padding: 8px 12px;
+  border-radius: 6px;
+  color: #d3deea;
+  text-decoration: none;
+}
+
+.menu a:hover {
+  color: #fff;
+}
+
+.menu a.active {
+  color: var(--barra);
+  background: #fff;
+}
+
+.contenido {
+  max-width: 1100px;
+  margin: 0 auto;
+  padding: 24px 20px;
+}
+
+/* Avisos */
+.aviso-ejemplo {
+  margin: 0;
+  padding: 6px 20px;
+  font-size: 0.9rem;
+  color: #4d3300;
+  background: #ffe9b8;
+}
+
+.aviso {
+  margin: 0 0 16px;
+  padding: 10px 14px;
+  border: 1px solid var(--acento);
+  border-radius: 8px;
+  background: var(--papel);
+}
+
+.aviso.error {
+  border-color: var(--error);
+  color: var(--error);
+}
+
+.aviso.vacio {
+  display: none;
+}
+
+.pendiente {
+  margin: 0 0 12px;
+  font-size: 0.9rem;
+  color: var(--espera);
+}
+
+.suave {
+  color: var(--suave);
+}
+
+/* Tarjetas */
+.tarjeta {
+  padding: 16px;
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  background: var(--papel);
+}
+
+.tarjeta p {
+  margin: 0 0 8px;
+}
+
+.secciones {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 340px), 1fr));
+  gap: 16px;
+}
+
+.ancha {
+  grid-column: 1 / -1;
+}
+
+.productos {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 220px), 1fr));
+  gap: 16px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.productos .tarjeta {
+  display: flex;
+  flex-direction: column;
+}
+
+.productos .boton {
+  margin-top: auto;
+}
+
+.precio {
+  font-size: 1.2rem;
+  font-weight: 700;
+}
+
+/* Botones */
+.boton {
+  min-height: 40px;
+  padding: 8px 14px;
+  border: 0;
+  border-radius: 6px;
+  font: inherit;
+  font-weight: 600;
+  color: #fff;
+  background: var(--acento);
+  cursor: pointer;
+}
+
+.boton:hover {
+  background: #174a96;
+}
+
+.boton:disabled {
+  color: var(--suave);
+  background: var(--borde);
+  cursor: not-allowed;
+}
+
+/* Tablas */
+.tabla {
+  overflow-x: auto;
+  border: 1px solid var(--borde);
+  border-radius: 10px;
+  background: var(--papel);
+}
+
+table {
+  width: 100%;
+  border-collapse: collapse;
+}
+
+th,
+td {
+  padding: 10px 14px;
+  text-align: left;
+  white-space: nowrap;
+  border-bottom: 1px solid var(--borde);
+}
+
+tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.numero {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}

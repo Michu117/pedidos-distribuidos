@@ -20,3 +20,7 @@ __pycache__/
 .vscode/
 *.iml
 .DS_Store
+
+# Estos .env del frontend no llevan claves
+!frontend/.env.development
+!frontend/.env.ejemplo
