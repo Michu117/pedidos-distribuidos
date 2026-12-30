@@ -118,6 +118,25 @@ class ValidadorTest {
                 .isGreaterThanOrEqualTo(RONDA.multipliedBy(2).minusMillis(20));
     }
 
+    /**
+     * Con perdida no se puede exigir acuerdo: OM(1) supone que los mensajes llegan. Si se exige que
+     * nadie se quede esperando y que un pedido incorrecto nunca se apruebe.
+     */
+    @Test
+    void conVeintePorCientoDePerdidaTodosDecidenATiempo() throws Exception {
+        BusEnMemoria monitor = red.nodo("monitor", reloj);
+        for (int i = 1; i <= 4; i++) {
+            monitor.enviarNodo("validacion-" + i, Tipos.CTRL_RED, null,
+                    Map.of("perdida", 0.2, "retrasoMs", 0));
+        }
+        Thread.sleep(200);
+        for (int i = 0; i < 10; i++) {
+            solicitar("malo-" + i, false, 1, 2, 3, 4);
+        }
+        assertThat(decisiones(esperarDecisiones(40), 0)).containsOnly("RECHAZAR");
+        assertThat(red.trazas("MENSAJE_PERDIDO")).isNotEmpty();
+    }
+
     @Test
     void dosPedidosALaVezNoMezclanSusVotos() throws Exception {
         solicitar("bueno", true, 1, 2, 3, 4);
