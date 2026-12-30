@@ -5,3 +5,6 @@ spring:
 tienda:
   cola-nodo: true        # mensajes de los algoritmos y de control
   cola-negocio: false     # comandos y respuestas de la compra
+
+validacion:
+  ronda: 1500ms          # tiempo maximo de cada ronda de OM(1)

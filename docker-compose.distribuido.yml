@@ -1,0 +1,264 @@
+# El sistema en 4 PCs. No se usa directamente: cada PC levanta su parte con
+#   deploy/levantar.sh tailscale      a distancia
+#   deploy/levantar.sh router         en persona
+#
+#   pc1: rabbitmq, redis, gateway, monitor, pedidos-1, validacion-1
+#   pc2: inventario y su base, pedidos-2, validacion-2
+#   pc3: pagos y su base, base de pedidos, pedidos-3, validacion-3
+#   pc4: pedidos-4, validacion-4
+#
+# Cada puerto se publica solo en MI_IP, la IP de esta PC. Entre PCs no hay depends_on: cada
+# servicio reintenta hasta que encuentra RabbitMQ y su base.
+
+name: pedidos-distribuidos-4pc
+
+x-java: &java
+  restart: unless-stopped
+
+x-rabbit: &rabbit
+  RABBIT_HOST: ${PC1_IP:?Falta PC1_IP (usa deploy/levantar.sh)}
+  RABBIT_USER: ${RABBIT_USER:?Falta RABBIT_USER en .env.distribuido}
+  RABBIT_PASS: ${RABBIT_PASS:?Falta RABBIT_PASS en .env.distribuido}
+  INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Falta INTERNAL_TOKEN en .env.distribuido}
+
+x-redis: &redis
+  REDIS_HOST: ${PC1_IP:?Falta PC1_IP (usa deploy/levantar.sh)}
+  REDIS_PASS: ${REDIS_PASS:?Falta REDIS_PASS en .env.distribuido}
+
+x-pedidos: &pedidos
+  <<: *java
+  image: pedidos-distribuidos/pedidos
+  build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: pedidos } }
+
+x-pedidos-env: &pedidos-env
+  <<: [*rabbit, *redis]
+  NODOS_PEDIDOS: "1,2,3,4"
+  MUTEX_MODE: ${MUTEX_MODE:?Falta MUTEX_MODE en .env.distribuido}
+  DB_URL: jdbc:postgresql://${PC3_IP:?Falta PC3_IP (usa deploy/levantar.sh)}:5433/pedidos
+  DB_USER: ${PEDIDOS_DB_USER:?Falta PEDIDOS_DB_USER en .env.distribuido}
+  DB_PASS: ${PEDIDOS_DB_PASS:?Falta PEDIDOS_DB_PASS en .env.distribuido}
+
+x-validacion: &validacion
+  <<: *java
+  image: pedidos-distribuidos/validacion
+  build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: validacion } }
+
+x-postgres: &postgres
+  image: postgres:16-alpine
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 5s
+    timeout: 4s
+    retries: 10
+
+services:
+  # ================================================================ pc1
+  rabbitmq:
+    profiles: [pc1]
+    image: rabbitmq:3.13-management
+    container_name: rabbitmq
+    hostname: rabbitmq
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:?Falta RABBIT_USER en .env.distribuido}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASS:?Falta RABBIT_PASS en .env.distribuido}
+    ports:
+      - "${MI_IP:?Falta MI_IP (usa deploy/levantar.sh)}:5672:5672"
+      - "${MI_IP}:15672:15672"
+    volumes: ["rabbitmq_datos:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  rabbitmq-init:
+    profiles: [pc1]
+    image: curlimages/curl:8.10.1
+    restart: "no"
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    environment:
+      RABBIT_USER: ${RABBIT_USER:?Falta RABBIT_USER en .env.distribuido}
+      RABBIT_PASS: ${RABBIT_PASS:?Falta RABBIT_PASS en .env.distribuido}
+    volumes: ["./infra/rabbitmq/definitions.json:/definitions.json:ro"]
+    entrypoint:
+      - sh
+      - -c
+      - >
+        curl -fsS --retry 15 --retry-delay 2 --retry-connrefused
+        -u "$$RABBIT_USER:$$RABBIT_PASS" -H "content-type: application/json"
+        -X POST http://rabbitmq:15672/api/definitions -d @/definitions.json
+        && echo "Definiciones importadas"
+
+  redis:
+    profiles: [pc1]
+    image: redis:7-alpine
+    container_name: redis
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASS:?Falta REDIS_PASS en .env.distribuido}
+    command: ["sh", "-c", "exec redis-server --save '' --requirepass \"$$REDISCLI_AUTH\""]
+    ports: ["${MI_IP}:6379:6379"]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  gateway:
+    profiles: [pc1]
+    container_name: gateway
+    image: pedidos-distribuidos/gateway
+    build:
+      context: .
+      dockerfile: gateway/Dockerfile
+      args: { VITE_DATOS_EJEMPLO: "${VITE_DATOS_EJEMPLO:-false}" }
+    restart: unless-stopped
+    environment:
+      PEDIDOS_1: ${PC1_IP}:8101
+      PEDIDOS_2: ${PC2_IP:?Falta PC2_IP (usa deploy/levantar.sh)}:8102
+      PEDIDOS_3: ${PC3_IP}:8103
+      PEDIDOS_4: ${PC4_IP:?Falta PC4_IP (usa deploy/levantar.sh)}:8104
+      INVENTARIO: ${PC2_IP}:8120
+      MONITOR: ${PC1_IP}:8140
+      INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Falta INTERNAL_TOKEN en .env.distribuido}
+    ports: ["${MI_IP}:8080:8080"]
+
+  monitor:
+    <<: *java
+    profiles: [pc1]
+    container_name: monitor
+    image: pedidos-distribuidos/monitor
+    build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: monitor } }
+    environment: { <<: *rabbit, PROCESO: monitor }
+    ports: ["${MI_IP}:8140:8080"]
+
+  pedidos-1:
+    <<: *pedidos
+    profiles: [pc1]
+    container_name: pedidos-1
+    environment: { <<: *pedidos-env, PROCESO: pedidos-1, NODO_ID: "1" }
+    ports: ["${MI_IP}:8101:8080"]
+
+  validacion-1:
+    <<: *validacion
+    profiles: [pc1]
+    container_name: validacion-1
+    environment: { <<: *rabbit, PROCESO: validacion-1, NODO_ID: "1", TRAIDOR: "false" }
+    ports: ["${MI_IP}:8111:8080"]
+
+  # ================================================================ pc2
+  inventario-db:
+    <<: *postgres
+    profiles: [pc2]
+    environment:
+      POSTGRES_DB: inventario
+      POSTGRES_USER: ${INVENTARIO_DB_USER:?Falta INVENTARIO_DB_USER en .env.distribuido}
+      POSTGRES_PASSWORD: ${INVENTARIO_DB_PASS:?Falta INVENTARIO_DB_PASS en .env.distribuido}
+    volumes:
+      - inventario_datos:/var/lib/postgresql/data
+      - ./infra/postgres/inventario.sql:/docker-entrypoint-initdb.d/inventario.sql:ro
+
+  inventario:
+    <<: *java
+    profiles: [pc2]
+    container_name: inventario
+    image: pedidos-distribuidos/inventario
+    build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: inventario } }
+    environment:
+      <<: [*rabbit, *redis]
+      PROCESO: inventario
+      DB_URL: jdbc:postgresql://inventario-db:5432/inventario
+      DB_USER: ${INVENTARIO_DB_USER:?Falta INVENTARIO_DB_USER en .env.distribuido}
+      DB_PASS: ${INVENTARIO_DB_PASS:?Falta INVENTARIO_DB_PASS en .env.distribuido}
+    ports: ["${MI_IP}:8120:8080"]
+
+  pedidos-2:
+    <<: *pedidos
+    profiles: [pc2]
+    container_name: pedidos-2
+    environment: { <<: *pedidos-env, PROCESO: pedidos-2, NODO_ID: "2" }
+    ports: ["${MI_IP}:8102:8080"]
+
+  validacion-2:
+    <<: *validacion
+    profiles: [pc2]
+    container_name: validacion-2
+    environment: { <<: *rabbit, PROCESO: validacion-2, NODO_ID: "2", TRAIDOR: "false" }
+    ports: ["${MI_IP}:8112:8080"]
+
+  # ================================================================ pc3
+  pedidos-db:
+    <<: *postgres
+    profiles: [pc3]
+    environment:
+      POSTGRES_DB: pedidos
+      POSTGRES_USER: ${PEDIDOS_DB_USER:?Falta PEDIDOS_DB_USER en .env.distribuido}
+      POSTGRES_PASSWORD: ${PEDIDOS_DB_PASS:?Falta PEDIDOS_DB_PASS en .env.distribuido}
+    volumes:
+      - pedidos_datos:/var/lib/postgresql/data
+      - ./infra/postgres/pedidos.sql:/docker-entrypoint-initdb.d/pedidos.sql:ro
+    ports: ["${MI_IP}:5433:5432"]       # la usan los cuatro nodos de Pedidos
+
+  pagos-db:
+    <<: *postgres
+    profiles: [pc3]
+    environment:
+      POSTGRES_DB: pagos
+      POSTGRES_USER: ${PAGOS_DB_USER:?Falta PAGOS_DB_USER en .env.distribuido}
+      POSTGRES_PASSWORD: ${PAGOS_DB_PASS:?Falta PAGOS_DB_PASS en .env.distribuido}
+    volumes:
+      - pagos_datos:/var/lib/postgresql/data
+      - ./infra/postgres/pagos.sql:/docker-entrypoint-initdb.d/pagos.sql:ro
+
+  pagos:
+    <<: *java
+    profiles: [pc3]
+    container_name: pagos
+    image: pedidos-distribuidos/pagos
+    build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: pagos } }
+    environment:
+      <<: *rabbit
+      PROCESO: pagos
+      DB_URL: jdbc:postgresql://pagos-db:5432/pagos
+      DB_USER: ${PAGOS_DB_USER:?Falta PAGOS_DB_USER en .env.distribuido}
+      DB_PASS: ${PAGOS_DB_PASS:?Falta PAGOS_DB_PASS en .env.distribuido}
+    ports: ["${MI_IP}:8130:8080"]
+
+  pedidos-3:
+    <<: *pedidos
+    profiles: [pc3]
+    container_name: pedidos-3
+    environment: { <<: *pedidos-env, PROCESO: pedidos-3, NODO_ID: "3" }
+    ports: ["${MI_IP}:8103:8080"]
+
+  validacion-3:
+    <<: *validacion
+    profiles: [pc3]
+    container_name: validacion-3
+    environment: { <<: *rabbit, PROCESO: validacion-3, NODO_ID: "3", TRAIDOR: "false" }
+    ports: ["${MI_IP}:8113:8080"]
+
+  # ================================================================ pc4: solo nodos repetidos
+  pedidos-4:
+    <<: *pedidos
+    profiles: [pc4]
+    container_name: pedidos-4
+    environment: { <<: *pedidos-env, PROCESO: pedidos-4, NODO_ID: "4" }
+    ports: ["${MI_IP}:8104:8080"]
+
+  validacion-4:
+    <<: *validacion
+    profiles: [pc4]
+    container_name: validacion-4
+    environment: { <<: *rabbit, PROCESO: validacion-4, NODO_ID: "4", TRAIDOR: "false" }
+    ports: ["${MI_IP}:8114:8080"]
+
+volumes:
+  rabbitmq_datos:
+  inventario_datos:
+  pedidos_datos:
+  pagos_datos:

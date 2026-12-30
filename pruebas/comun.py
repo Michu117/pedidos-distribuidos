@@ -1,0 +1,264 @@
+"""Lo que comparten los scripts de pruebas/: llamadas al gateway, caidas, y el CSV de resultados.
+
+Solo usa la biblioteca estandar de Python 3.9 o superior. En 4 PCs se ejecutan desde pc1, porque
+`desde` se compara con la hora en que el Monitor, que esta en pc1, recibio cada mensaje.
+"""
+import argparse
+import csv
+import datetime
+import io
+import json
+import pathlib
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.parse
+import urllib.request
+import uuid
+from concurrent.futures import ThreadPoolExecutor
+
+RAIZ = pathlib.Path(__file__).resolve().parent.parent
+RESULTADOS = RAIZ / "pruebas" / "resultados"
+COLUMNAS = ["prueba", "repeticion", "escenario", "commit", "metrica", "valor", "unidad", "esperado", "ok"]
+FINALES = ("CONFIRMADO", "RECHAZADO")
+PEDIDOS = [f"pedidos-{n}" for n in range(1, 5)]
+VALIDADORES = [f"validacion-{n}" for n in range(1, 5)]
+
+
+class NoDisponible(Exception):
+    """Falta una parte del sistema: la prueba no se pudo hacer, que no es lo mismo que fallar."""
+
+
+class Falla(Exception):
+    """La prueba se hizo y el resultado no es el esperado."""
+
+
+def exigir(condicion, texto):
+    if not condicion:
+        raise Falla(texto)
+
+
+# ---------------------------------------------------------------- Sistema bajo prueba
+
+class Tienda:
+    def __init__(self, url, escenario):
+        self.url = url.rstrip("/")
+        self.escenario = escenario
+
+    def pedir(self, metodo, ruta, cuerpo=None, encabezados=None, texto=False):
+        datos = None if cuerpo is None else json.dumps(cuerpo).encode()
+        peticion = urllib.request.Request(self.url + "/api" + ruta, datos, method=metodo, headers={
+            "Accept": "*/*", "Content-Type": "application/json", **(encabezados or {})})
+        try:
+            with urllib.request.urlopen(peticion, timeout=20) as r:
+                contenido = r.read().decode()
+        except urllib.error.HTTPError as e:
+            raise NoDisponible(f"{metodo} {ruta} respondio HTTP {e.code}") from e
+        except OSError as e:
+            raise NoDisponible(f"{metodo} {ruta} no responde: {e}") from e
+        try:
+            return contenido if texto else json.loads(contenido)
+        except ValueError as e:
+            raise NoDisponible(f"{metodo} {ruta} no devolvio JSON") from e
+
+    # Compras
+    def comprar(self, producto, cantidad=1, metodo="tarjeta-ok", clave=None):
+        return self.pedir("POST", "/pedidos", {"items": [{"productoId": producto, "cantidad": cantidad}],
+                                               "metodo": metodo}, {"Idempotency-Key": clave or uuid.uuid4().hex})["pedidoId"]
+
+    def comprar_a_la_vez(self, cuantas, producto, **opciones):
+        with ThreadPoolExecutor(cuantas) as hilos:
+            return list(hilos.map(lambda _: self.comprar(producto, **opciones), range(cuantas)))
+
+    def esperar_final(self, pedidos, limite=60):
+        """Espera a que todos lleguen a CONFIRMADO o RECHAZADO. Devuelve {id: pedido}."""
+        finales, fin = {}, time.monotonic() + limite
+        while True:
+            for p in pedidos:
+                if p not in finales:
+                    pedido = self.pedir("GET", f"/pedidos/{p}")
+                    if pedido["estado"] in FINALES:
+                        finales[p] = pedido
+            if len(finales) == len(set(pedidos)):
+                return finales
+            exigir(time.monotonic() < fin, f"{len(set(pedidos)) - len(finales)} de {len(set(pedidos))} "
+                                           f"pedidos sin terminar despues de {limite} s")
+            time.sleep(0.2)
+
+    # Inventario
+    def producto(self):
+        productos = self.pedir("GET", "/productos")
+        if not productos:
+            raise NoDisponible("GET /productos no devolvio productos")
+        return productos[0]["id"]
+
+    def disponible(self, producto):
+        return next(p["disponible"] for p in self.pedir("GET", "/productos") if p["id"] == producto)
+
+    def reiniciar(self, producto, stock):
+        self.pedir("POST", f"/productos/{producto}/reiniciar", {"stock": stock})
+
+    # Fallas
+    def red(self, procesos, perdida=0.0, retraso_ms=0):
+        for p in procesos:
+            self.pedir("POST", "/monitor/fallas",
+                       {"proceso": p, "tipo": "CTRL_RED", "perdida": perdida, "retrasoMs": retraso_ms}, texto=True)
+        time.sleep(0.5)  # la orden viaja por RabbitMQ
+
+    def traidor(self, proceso, activo):
+        self.pedir("POST", "/monitor/fallas", {"proceso": proceso, "tipo": "CTRL_TRAIDOR", "activo": activo}, texto=True)
+        time.sleep(0.5)
+
+    # Monitor
+    def nodos(self):
+        return {n["proceso"]: n for n in self.pedir("GET", "/monitor/nodos")}
+
+    def esperar_nodos(self, condicion, que, limite=60):
+        fin = time.monotonic() + limite
+        while not condicion(self.nodos()):
+            exigir(time.monotonic() < fin, f"despues de {limite} s: {que}")
+            time.sleep(0.5)
+
+    def exportar(self, **filtros):
+        time.sleep(1)  # que el Monitor termine de recibir
+        texto = self.pedir("GET", "/monitor/exportar?" + urllib.parse.urlencode(filtros), texto=True)
+        mensajes = leer_csv(io.StringIO(texto))
+        if not mensajes:
+            raise NoDisponible("el Monitor no exporto ningun mensaje")
+        return mensajes
+
+    # Caidas de verdad
+    def apagar(self, *procesos):
+        if self.escenario == "una-pc":
+            docker("kill", *procesos)
+        else:
+            print(f"  >> Desconecta pc4 o ejecuta ahi: docker kill {' '.join(procesos)}", flush=True)
+        self.esperar_nodos(lambda n: all(n[p]["estado"] == "caido" for p in procesos),
+                           f"{', '.join(procesos)} no aparece caido", 180)
+
+    def encender(self, *procesos):
+        if self.escenario == "una-pc":
+            docker("start", *procesos)
+        else:
+            print(f"  >> Conecta pc4 o ejecuta ahi: docker start {' '.join(procesos)}", flush=True)
+        self.esperar_nodos(lambda n: all(n[p]["estado"] == "vivo" for p in procesos),
+                           f"{', '.join(procesos)} no vuelve", 240)
+
+    def esperar_coordinador(self, numero, limite=40):
+        """Todos los nodos de Pedidos vivos reconocen al mismo coordinador."""
+        def listo(nodos):
+            vivos = [nodos[p] for p in PEDIDOS if nodos[p]["estado"] == "vivo"]
+            return vivos and all(n["coordinador"] == numero for n in vivos)
+        self.esperar_nodos(listo, f"los nodos vivos no reconocen a pedidos-{numero} como coordinador", limite)
+
+    def modo(self, mutex):
+        """Reinicia los nodos de Pedidos con otro MUTEX_MODE. Con None vuelve al de .env."""
+        if self.escenario == "una-pc":
+            prefijo = [] if mutex is None else ["env", f"MUTEX_MODE={mutex}"]
+            correr(*prefijo, "docker", "compose", "up", "-d", "--no-deps", "--wait", *PEDIDOS)
+        elif mutex is not None:
+            input(f"  >> Pon MUTEX_MODE={mutex} en .env.distribuido de las 4 PCs, ejecuta levantar.sh en cada una y pulsa Enter")
+        if mutex is not None:
+            self.esperar_coordinador(4, 60)
+
+
+def correr(*comando):
+    r = subprocess.run(comando, cwd=RAIZ, capture_output=True, text=True)
+    if r.returncode:
+        raise NoDisponible(f"fallo '{' '.join(comando)}': {r.stderr.strip()[-300:]}")
+    return r.stdout
+
+
+def docker(*argumentos):
+    return correr("docker", *argumentos)
+
+
+def ahora():
+    return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def leer_csv(archivo):
+    """Mensajes del CSV del Monitor (o de pruebas/ejemplo.csv), con lamport como numero y datos como dict."""
+    return [{**m, "lamport": int(m["lamport"]), "datos": json.loads(m["datos"] or "{}")} for m in csv.DictReader(archivo)]
+
+
+def trazas(mensajes, evento):
+    return [{**m, "detalle": m["datos"]["detalle"]} for m in mensajes
+            if m["tipo"] == "TRAZA" and m["datos"].get("evento") == evento]
+
+
+# ---------------------------------------------------------------- Ejecucion y resultados
+
+def argumentos(descripcion, repeticiones=1):
+    a = argparse.ArgumentParser(description=descripcion)
+    a.add_argument("--escenario", choices=["una-pc", "tailscale", "router"], default="una-pc")
+    a.add_argument("--repeticiones", type=int, default=repeticiones)
+    a.add_argument("--url", help="direccion del gateway; si falta, se averigua segun el escenario")
+    a.add_argument("--sin-guardar", action="store_true", help="no escribir el CSV en pruebas/resultados")
+    return a
+
+
+def direccion(escenario):
+    if escenario == "una-pc":
+        salida = correr("docker", "compose", "port", "gateway", "8080").strip()
+        puerto = salida.rsplit(":", 1)[-1]
+        if not puerto.isdigit():
+            raise NoDisponible("el gateway no esta en marcha: docker compose up -d --build")
+        return f"http://{salida.rsplit(':', 1)[0].replace('0.0.0.0', '127.0.0.1')}:{puerto}"
+    archivo = RAIZ / f".env.{escenario}"
+    ip = re.search(r"^PC1_IP=\s*([\d.]+)", archivo.read_text(), re.M) if archivo.exists() else None
+    if not ip:
+        raise NoDisponible(f"falta PC1_IP en {archivo.name}")
+    return f"http://{ip[1]}:8080"
+
+
+def commit():
+    try:
+        return correr("git", "rev-parse", "--short", "HEAD").strip() + (
+            "-con-cambios" if correr("git", "status", "--porcelain", "-uno").strip() else "")
+    except (NoDisponible, OSError):
+        return ""
+
+
+def guardar(nombre, escenario, filas):
+    """filas: dicts con prueba, repeticion, metrica, valor, unidad, esperado y ok (bool)."""
+    RESULTADOS.mkdir(parents=True, exist_ok=True)
+    ruta = RESULTADOS / f"{nombre}_{escenario}_{datetime.datetime.now():%Y%m%d-%H%M%S}.csv"
+    version = commit()
+    with ruta.open("w", newline="", encoding="utf-8") as f:
+        salida = csv.DictWriter(f, COLUMNAS, lineterminator="\n")
+        salida.writeheader()
+        for fila in filas:
+            salida.writerow({**fila, "escenario": escenario, "commit": version, "ok": "si" if fila["ok"] else "no"})
+    print(f"Guardado en {ruta.relative_to(RAIZ)}")
+
+
+def ejecutar(prueba, descripcion, una_vez):
+    """Corre una de las diez pruebas. una_vez(tienda) devuelve un texto o lanza Falla.
+
+    Sale con 0 si paso, 1 si fallo y 2 si no se pudo hacer. En este ultimo caso no guarda nada.
+    """
+    a = argumentos(f"{prueba}: {descripcion}").parse_args()
+    print(f"{prueba}: {descripcion} ({a.escenario})")
+    filas = []
+    try:
+        tienda = Tienda(a.url or direccion(a.escenario), a.escenario)
+        for i in range(1, a.repeticiones + 1):
+            try:
+                print(f"  {i}. bien: {una_vez(tienda)}", flush=True)
+                paso = True
+            except Falla as e:
+                print(f"  {i}. mal: {e}", flush=True)
+                paso = False
+            filas.append({"prueba": prueba, "repeticion": i, "metrica": "resultado", "valor": int(paso),
+                          "unidad": "paso", "esperado": 1, "ok": paso})
+    except NoDisponible as e:
+        print(f"NO SE PUDO PROBAR: {e}")
+        sys.exit(2)
+    if not a.sin_guardar:
+        guardar(prueba.lower(), a.escenario, filas)
+    bien = sum(f["ok"] for f in filas)
+    print(f"{'OK' if bien == len(filas) else 'FALLA'}: {bien} de {len(filas)}")
+    sys.exit(0 if bien == len(filas) else 1)
