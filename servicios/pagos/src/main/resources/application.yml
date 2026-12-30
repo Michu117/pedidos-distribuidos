@@ -1,6 +1,10 @@
 spring:
   config:
     import: classpath:comun.yml
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASS}
 
 tienda:
   cola-nodo: true        # mensajes de los algoritmos y de control

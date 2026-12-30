@@ -1,0 +1,208 @@
+# Todo el sistema en una PC, para desarrollar.
+#   cp .env.example .env
+#   docker compose up -d --build
+# Tienda: http://localhost:8080     RabbitMQ: http://localhost:15672
+
+name: pedidos-distribuidos
+
+x-java: &java
+  restart: unless-stopped
+  depends_on:
+    rabbitmq-init: { condition: service_completed_successfully }
+
+x-rabbit: &rabbit
+  RABBIT_HOST: rabbitmq
+  RABBIT_USER: ${RABBIT_USER:?Falta RABBIT_USER en .env (ver .env.example)}
+  RABBIT_PASS: ${RABBIT_PASS:?Falta RABBIT_PASS en .env (ver .env.example)}
+  INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Falta INTERNAL_TOKEN en .env (ver .env.example)}
+
+x-redis: &redis
+  REDIS_HOST: redis
+  REDIS_PASS: ${REDIS_PASS:?Falta REDIS_PASS en .env (ver .env.example)}
+
+x-pedidos: &pedidos
+  <<: *java
+  image: pedidos-distribuidos/pedidos
+  build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: pedidos } }
+
+x-pedidos-env: &pedidos-env
+  <<: [*rabbit, *redis]
+  NODOS_PEDIDOS: "1,2,3,4"
+  MUTEX_MODE: ${MUTEX_MODE:-ninguno}
+  DB_URL: jdbc:postgresql://pedidos-db:5432/pedidos
+  DB_USER: ${PEDIDOS_DB_USER:?Falta PEDIDOS_DB_USER en .env (ver .env.example)}
+  DB_PASS: ${PEDIDOS_DB_PASS:?Falta PEDIDOS_DB_PASS en .env (ver .env.example)}
+
+x-validacion: &validacion
+  <<: *java
+  image: pedidos-distribuidos/validacion
+  build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: validacion } }
+
+x-postgres: &postgres
+  image: postgres:16-alpine
+  restart: unless-stopped
+  healthcheck:
+    test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U $$POSTGRES_USER -d $$POSTGRES_DB"]
+    interval: 5s
+    timeout: 4s
+    retries: 10
+
+services:
+  # ---------------------------------------------------------------- Mensajes
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    hostname: rabbitmq          # RabbitMQ guarda sus datos con este nombre
+    restart: unless-stopped
+    environment:
+      RABBITMQ_DEFAULT_USER: ${RABBIT_USER:?Falta RABBIT_USER en .env (ver .env.example)}
+      RABBITMQ_DEFAULT_PASS: ${RABBIT_PASS:?Falta RABBIT_PASS en .env (ver .env.example)}
+    ports: ["127.0.0.1:15672:15672"]
+    volumes: ["rabbitmq_datos:/var/lib/rabbitmq"]
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "check_port_connectivity"]
+      interval: 5s
+      timeout: 10s
+      retries: 12
+      start_period: 20s
+
+  # Crea los exchanges, las colas y sus enlaces desde definitions.json, y termina.
+  rabbitmq-init:
+    image: curlimages/curl:8.10.1
+    restart: "no"
+    depends_on:
+      rabbitmq: { condition: service_healthy }
+    environment:
+      RABBIT_USER: ${RABBIT_USER:?Falta RABBIT_USER en .env (ver .env.example)}
+      RABBIT_PASS: ${RABBIT_PASS:?Falta RABBIT_PASS en .env (ver .env.example)}
+    volumes: ["./infra/rabbitmq/definitions.json:/definitions.json:ro"]
+    entrypoint:
+      - sh
+      - -c
+      - >
+        curl -fsS --retry 15 --retry-delay 2 --retry-connrefused
+        -u "$$RABBIT_USER:$$RABBIT_PASS" -H "content-type: application/json"
+        -X POST http://rabbitmq:15672/api/definitions -d @/definitions.json
+        && echo "Definiciones importadas"
+
+  # ---------------------------------------------------------------- Datos
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    environment:
+      REDISCLI_AUTH: ${REDIS_PASS:?Falta REDIS_PASS en .env (ver .env.example)}
+    command: ["sh", "-c", "exec redis-server --save '' --requirepass \"$$REDISCLI_AUTH\""]
+    healthcheck:
+      test: ["CMD-SHELL", "redis-cli ping | grep -q PONG"]
+      interval: 5s
+      timeout: 4s
+      retries: 10
+
+  pedidos-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: pedidos
+      POSTGRES_USER: ${PEDIDOS_DB_USER:?Falta PEDIDOS_DB_USER en .env (ver .env.example)}
+      POSTGRES_PASSWORD: ${PEDIDOS_DB_PASS:?Falta PEDIDOS_DB_PASS en .env (ver .env.example)}
+    volumes:
+      - pedidos_datos:/var/lib/postgresql/data
+      - ./infra/postgres/pedidos.sql:/docker-entrypoint-initdb.d/pedidos.sql:ro
+
+  inventario-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: inventario
+      POSTGRES_USER: ${INVENTARIO_DB_USER:?Falta INVENTARIO_DB_USER en .env (ver .env.example)}
+      POSTGRES_PASSWORD: ${INVENTARIO_DB_PASS:?Falta INVENTARIO_DB_PASS en .env (ver .env.example)}
+    volumes:
+      - inventario_datos:/var/lib/postgresql/data
+      - ./infra/postgres/inventario.sql:/docker-entrypoint-initdb.d/inventario.sql:ro
+
+  pagos-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: pagos
+      POSTGRES_USER: ${PAGOS_DB_USER:?Falta PAGOS_DB_USER en .env (ver .env.example)}
+      POSTGRES_PASSWORD: ${PAGOS_DB_PASS:?Falta PAGOS_DB_PASS en .env (ver .env.example)}
+    volumes:
+      - pagos_datos:/var/lib/postgresql/data
+      - ./infra/postgres/pagos.sql:/docker-entrypoint-initdb.d/pagos.sql:ro
+
+  # ---------------------------------------------------------------- Pedidos: cuatro nodos
+  pedidos-1:
+    <<: *pedidos
+    container_name: pedidos-1
+    environment: { <<: *pedidos-env, PROCESO: pedidos-1, NODO_ID: "1" }
+
+  pedidos-2:
+    <<: *pedidos
+    container_name: pedidos-2
+    environment: { <<: *pedidos-env, PROCESO: pedidos-2, NODO_ID: "2" }
+
+  pedidos-3:
+    <<: *pedidos
+    container_name: pedidos-3
+    environment: { <<: *pedidos-env, PROCESO: pedidos-3, NODO_ID: "3" }
+
+  pedidos-4:
+    <<: *pedidos
+    container_name: pedidos-4
+    environment: { <<: *pedidos-env, PROCESO: pedidos-4, NODO_ID: "4" }
+
+  # ---------------------------------------------------------------- Validacion: cuatro nodos
+  validacion-1:
+    <<: *validacion
+    container_name: validacion-1
+    environment: { <<: *rabbit, PROCESO: validacion-1, NODO_ID: "1", TRAIDOR: "false" }
+
+  validacion-2:
+    <<: *validacion
+    container_name: validacion-2
+    environment: { <<: *rabbit, PROCESO: validacion-2, NODO_ID: "2", TRAIDOR: "false" }
+
+  validacion-3:
+    <<: *validacion
+    container_name: validacion-3
+    environment: { <<: *rabbit, PROCESO: validacion-3, NODO_ID: "3", TRAIDOR: "false" }
+
+  validacion-4:
+    <<: *validacion
+    container_name: validacion-4
+    environment: { <<: *rabbit, PROCESO: validacion-4, NODO_ID: "4", TRAIDOR: "false" }
+
+  # ---------------------------------------------------------------- Una copia de cada uno
+  inventario:
+    <<: *java
+    container_name: inventario
+    image: pedidos-distribuidos/inventario
+    build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: inventario } }
+    environment:
+      <<: [*rabbit, *redis]
+      PROCESO: inventario
+      DB_URL: jdbc:postgresql://inventario-db:5432/inventario
+      DB_USER: ${INVENTARIO_DB_USER:?Falta INVENTARIO_DB_USER en .env (ver .env.example)}
+      DB_PASS: ${INVENTARIO_DB_PASS:?Falta INVENTARIO_DB_PASS en .env (ver .env.example)}
+
+  pagos:
+    <<: *java
+    container_name: pagos
+    image: pedidos-distribuidos/pagos
+    build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: pagos } }
+    environment:
+      <<: *rabbit
+      PROCESO: pagos
+      DB_URL: jdbc:postgresql://pagos-db:5432/pagos
+      DB_USER: ${PAGOS_DB_USER:?Falta PAGOS_DB_USER en .env (ver .env.example)}
+      DB_PASS: ${PAGOS_DB_PASS:?Falta PAGOS_DB_PASS en .env (ver .env.example)}
+
+  monitor:
+    <<: *java
+    container_name: monitor
+    image: pedidos-distribuidos/monitor
+    build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: monitor } }
+    environment: { <<: *rabbit, PROCESO: monitor }
+
+volumes:
+  rabbitmq_datos:
+  pedidos_datos:
+  inventario_datos:
+  pagos_datos:

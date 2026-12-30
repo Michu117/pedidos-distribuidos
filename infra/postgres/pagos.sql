@@ -1,0 +1,3 @@
+-- E4: tablas pagos (seccion 8.4 de la constitucion).
+-- PostgreSQL ejecuta este archivo solo la primera vez que arranca. Si lo cambias:
+-- docker compose down -v && docker compose up -d --build   (borra los datos de las bases)

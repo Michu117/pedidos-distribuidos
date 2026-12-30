@@ -1,0 +1,306 @@
+{
+  "exchanges": [
+    {
+      "name": "tienda.negocio",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "tienda.nodos",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "tienda.trazas",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "tienda.control",
+      "vhost": "/",
+      "type": "topic",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    },
+    {
+      "name": "tienda.dlx",
+      "vhost": "/",
+      "type": "direct",
+      "durable": true,
+      "auto_delete": false,
+      "internal": false,
+      "arguments": {}
+    }
+  ],
+  "queues": [
+    {
+      "name": "pedidos.1.negocio",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 3,
+        "x-dead-letter-exchange": "tienda.dlx",
+        "x-dead-letter-routing-key": "pedidos.1.negocio.dlq"
+      }
+    },
+    {
+      "name": "pedidos.1.negocio.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "pedidos.2.negocio",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 3,
+        "x-dead-letter-exchange": "tienda.dlx",
+        "x-dead-letter-routing-key": "pedidos.2.negocio.dlq"
+      }
+    },
+    {
+      "name": "pedidos.2.negocio.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "pedidos.3.negocio",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 3,
+        "x-dead-letter-exchange": "tienda.dlx",
+        "x-dead-letter-routing-key": "pedidos.3.negocio.dlq"
+      }
+    },
+    {
+      "name": "pedidos.3.negocio.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "pedidos.4.negocio",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 3,
+        "x-dead-letter-exchange": "tienda.dlx",
+        "x-dead-letter-routing-key": "pedidos.4.negocio.dlq"
+      }
+    },
+    {
+      "name": "pedidos.4.negocio.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "inventario.negocio",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 3,
+        "x-dead-letter-exchange": "tienda.dlx",
+        "x-dead-letter-routing-key": "inventario.negocio.dlq"
+      }
+    },
+    {
+      "name": "inventario.negocio.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "pagos.negocio",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum",
+        "x-delivery-limit": 3,
+        "x-dead-letter-exchange": "tienda.dlx",
+        "x-dead-letter-routing-key": "pagos.negocio.dlq"
+      }
+    },
+    {
+      "name": "pagos.negocio.dlq",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {
+        "x-queue-type": "quorum"
+      }
+    },
+    {
+      "name": "monitor.copia",
+      "vhost": "/",
+      "durable": true,
+      "auto_delete": false,
+      "arguments": {}
+    }
+  ],
+  "bindings": [
+    {
+      "source": "tienda.negocio",
+      "vhost": "/",
+      "destination": "pedidos.1.negocio",
+      "destination_type": "queue",
+      "routing_key": "pedidos.1",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.dlx",
+      "vhost": "/",
+      "destination": "pedidos.1.negocio.dlq",
+      "destination_type": "queue",
+      "routing_key": "pedidos.1.negocio.dlq",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.negocio",
+      "vhost": "/",
+      "destination": "pedidos.2.negocio",
+      "destination_type": "queue",
+      "routing_key": "pedidos.2",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.dlx",
+      "vhost": "/",
+      "destination": "pedidos.2.negocio.dlq",
+      "destination_type": "queue",
+      "routing_key": "pedidos.2.negocio.dlq",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.negocio",
+      "vhost": "/",
+      "destination": "pedidos.3.negocio",
+      "destination_type": "queue",
+      "routing_key": "pedidos.3",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.dlx",
+      "vhost": "/",
+      "destination": "pedidos.3.negocio.dlq",
+      "destination_type": "queue",
+      "routing_key": "pedidos.3.negocio.dlq",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.negocio",
+      "vhost": "/",
+      "destination": "pedidos.4.negocio",
+      "destination_type": "queue",
+      "routing_key": "pedidos.4",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.dlx",
+      "vhost": "/",
+      "destination": "pedidos.4.negocio.dlq",
+      "destination_type": "queue",
+      "routing_key": "pedidos.4.negocio.dlq",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.negocio",
+      "vhost": "/",
+      "destination": "inventario.negocio",
+      "destination_type": "queue",
+      "routing_key": "inventario",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.dlx",
+      "vhost": "/",
+      "destination": "inventario.negocio.dlq",
+      "destination_type": "queue",
+      "routing_key": "inventario.negocio.dlq",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.negocio",
+      "vhost": "/",
+      "destination": "pagos.negocio",
+      "destination_type": "queue",
+      "routing_key": "pagos",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.dlx",
+      "vhost": "/",
+      "destination": "pagos.negocio.dlq",
+      "destination_type": "queue",
+      "routing_key": "pagos.negocio.dlq",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.negocio",
+      "vhost": "/",
+      "destination": "monitor.copia",
+      "destination_type": "queue",
+      "routing_key": "#",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.nodos",
+      "vhost": "/",
+      "destination": "monitor.copia",
+      "destination_type": "queue",
+      "routing_key": "#",
+      "arguments": {}
+    },
+    {
+      "source": "tienda.trazas",
+      "vhost": "/",
+      "destination": "monitor.copia",
+      "destination_type": "queue",
+      "routing_key": "#",
+      "arguments": {}
+    }
+  ]
+}

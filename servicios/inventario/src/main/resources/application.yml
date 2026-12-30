@@ -1,6 +1,14 @@
 spring:
   config:
     import: classpath:comun.yml
+  datasource:
+    url: ${DB_URL}
+    username: ${DB_USER}
+    password: ${DB_PASS}
+  data:
+    redis:
+      host: ${REDIS_HOST}
+      password: ${REDIS_PASS}
 
 tienda:
   cola-nodo: true        # mensajes de los algoritmos y de control

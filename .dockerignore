@@ -1,0 +1,8 @@
+.git
+.claude
+.env*
+docs
+pruebas
+**/target
+**/node_modules
+**/dist
