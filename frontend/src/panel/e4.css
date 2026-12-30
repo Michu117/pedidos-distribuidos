@@ -1,0 +1,22 @@
+/* Estilos de Validacion.jsx y Fallas.jsx */
+.e4 tbody tr:last-child th { border-bottom: 0; }
+.e4 h3 { margin: 16px 0 6px; font-size: 0.95rem; }
+.e4 th, .e4 td { padding: 7px 12px; }
+.e4 .campos { display: flex; flex-wrap: wrap; align-items: end; gap: 12px 20px; margin-bottom: 12px; }
+.e4 .campos p { margin: 0; }
+.e4 label { display: grid; gap: 4px; font-size: 0.9rem; }
+.e4 select, .e4 input { min-height: 40px; padding: 6px 10px; border: 1px solid var(--borde); border-radius: 6px; font: inherit; color: inherit; background: var(--papel); }
+.e4 input { width: 110px; }
+.e4 .voto { font-weight: 600; }
+.e4 .voto.si { color: #17663a; }
+.e4 .voto.no { color: var(--error); }
+.e4 .traidor { margin-left: 6px; padding: 1px 7px; border-radius: 4px; font-size: 0.8rem; font-weight: 600; color: #fff; background: var(--error); }
+.e4 .opciones { display: flex; flex-wrap: wrap; gap: 6px; }
+.e4 .opciones button { min-height: 36px; padding: 5px 11px; border: 1px solid var(--borde); border-radius: 6px; font: inherit; font-size: 0.9rem; color: inherit; background: var(--papel); cursor: pointer; }
+.e4 .opciones button:hover { border-color: var(--acento); }
+.e4 .opciones button[aria-pressed="true"] { color: #fff; border-color: var(--acento); background: var(--acento); }
+.e4 .opciones button:disabled { color: var(--suave); cursor: not-allowed; }
+.e4 div.opciones { margin-bottom: 8px; }
+.e4 .lista { margin: 0; padding: 0; list-style: none; }
+.e4 .lista li { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 0; border-bottom: 1px solid var(--borde); }
+.e4 .aviso { margin: 12px 0 0; }

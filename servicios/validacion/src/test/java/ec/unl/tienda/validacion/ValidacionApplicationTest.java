@@ -17,7 +17,8 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 
 /** El servicio arranca sin RabbitMQ ni bases, con BusEnMemoria, y su pieza responde. */
-@SpringBootTest(properties = {"PROCESO=validacion-1", "RABBIT_HOST=ninguno", "RABBIT_USER=u", "RABBIT_PASS=p", "INTERNAL_TOKEN=token"})
+@SpringBootTest(properties = {"PROCESO=validacion-1", "NODO_ID=1", "TRAIDOR=false",
+        "RABBIT_HOST=ninguno", "RABBIT_USER=u", "RABBIT_PASS=p", "INTERNAL_TOKEN=token"})
 class ValidacionApplicationTest {
 
     @TestConfiguration
