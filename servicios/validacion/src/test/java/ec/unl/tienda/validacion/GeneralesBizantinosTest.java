@@ -5,11 +5,9 @@ import static org.assertj.core.api.Assertions.assertThat;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.stream.IntStream;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 
 /** El algoritmo solo, sin mensajes ni tiempos. Van en el orden en que conviene escribir los metodos. */
-@Disabled("Quitar cuando Fabricio escriba GeneralesBizantinos")
 class GeneralesBizantinosTest {
 
     private static final String SI = "APROBAR";

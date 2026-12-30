@@ -7,5 +7,4 @@ tienda:
   cola-negocio: false     # comandos y respuestas de la compra
 
 validacion:
-  simulada: true         # false cuando GeneralesBizantinos este escrita
   ronda: 1500ms          # tiempo maximo de cada ronda de OM(1)

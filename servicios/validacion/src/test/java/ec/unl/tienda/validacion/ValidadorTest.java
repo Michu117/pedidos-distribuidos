@@ -16,13 +16,11 @@ import java.util.concurrent.LinkedBlockingQueue;
 import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
-import org.junit.jupiter.api.Disabled;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 
 /** Los cuatro validadores hablando entre si por BusEnMemoria. */
-@Disabled("Quitar cuando Fabricio escriba GeneralesBizantinos")
 class ValidadorTest {
 
     private static final Duration RONDA = Duration.ofMillis(300);
