@@ -1,0 +1,7 @@
+spring:
+  config:
+    import: classpath:comun.yml
+
+tienda:
+  cola-nodo: true        # mensajes de los algoritmos y de control
+  cola-negocio: true     # comandos y respuestas de la compra

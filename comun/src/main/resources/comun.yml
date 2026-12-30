@@ -1,0 +1,18 @@
+# Configuracion que comparten todos los servicios. Cada application.yml la incluye con
+# spring.config.import. Las direcciones y claves llegan solo por variables de entorno.
+spring:
+  application:
+    name: ${PROCESO}
+  rabbitmq:
+    host: ${RABBIT_HOST}
+    username: ${RABBIT_USER}
+    password: ${RABBIT_PASS}
+    requested-heartbeat: 5s
+    connection-timeout: 3s
+  main:
+    banner-mode: "off"
+
+logging:
+  level:
+    # Mientras RabbitMQ no responde, Spring repite la traza completa en cada intento
+    org.springframework.amqp.rabbit.listener.SimpleMessageListenerContainer: error

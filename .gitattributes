@@ -1,0 +1,4 @@
+# Finales de linea iguales en Windows y Linux: los scripts y archivos de Docker fallan con CRLF.
+* text=auto eol=lf
+*.png binary
+*.jpg binary
