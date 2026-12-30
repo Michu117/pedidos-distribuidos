@@ -9,7 +9,7 @@ Tienda en línea con microservicios para el proyecto final de la Unidad 2 de Sis
 | Bully | Elegir quién retoma los pedidos de un nodo caído | `eleccion/` |
 | Generales bizantinos OM(1) | Aprobar o rechazar un pedido aunque un validador mienta | `servicios/validacion/` |
 
-**Estado: esta es la base.** Los algoritmos todavía no están. En su lugar hay piezas simuladas: Inventario siempre tiene stock, Pagos siempre cobra y los validadores siempre aprueban. Una compra simulada recorre todos los servicios por RabbitMQ.
+**Estado:** Validación (generales bizantinos) y Pagos ya son reales. Lo demás sigue con piezas simuladas: Inventario siempre tiene stock y Pedidos no guarda nada. El despliegue en 4 PCs está en [`deploy/README.md`](deploy/README.md) y las pruebas en [`pruebas/README.md`](pruebas/README.md). Una compra simulada recorre todos los servicios por RabbitMQ.
 
 ## Levantar todo en una PC
 
