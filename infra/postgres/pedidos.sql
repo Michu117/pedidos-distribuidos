@@ -4,6 +4,8 @@
 
 CREATE TABLE pedidos (
     id                 uuid PRIMARY KEY,
+    -- Quien compro. Los usuarios viven en su propia base, por eso no hay clave foranea
+    usuario            text NOT NULL,
     -- Respaldo de Redis: la misma compra nunca crea dos pedidos
     clave_idempotencia text NOT NULL UNIQUE,
     estado             text NOT NULL CHECK (estado IN ('RECIBIDO', 'STOCK_RESERVADO', 'PAGO_AUTORIZADO',
@@ -20,6 +22,7 @@ CREATE TABLE pedidos (
 -- El coordinador busca cada 2 s los que quedaron a medias
 CREATE INDEX pedidos_pendientes ON pedidos (nodo_responsable) WHERE estado NOT IN ('CONFIRMADO', 'RECHAZADO');
 CREATE INDEX pedidos_recientes ON pedidos (creado_en DESC);
+CREATE INDEX pedidos_por_usuario ON pedidos (usuario, creado_en DESC);
 
 CREATE TABLE pedido_items (
     pedido_id       uuid NOT NULL REFERENCES pedidos (id),

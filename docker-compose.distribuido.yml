@@ -4,7 +4,7 @@
 #
 #   pc1: rabbitmq, redis, gateway, monitor, pedidos-1, validacion-1
 #   pc2: inventario y su base, pedidos-2, validacion-2
-#   pc3: pagos y su base, base de pedidos, pedidos-3, validacion-3
+#   pc3: pagos y su base, usuarios y su base, base de pedidos, pedidos-3, validacion-3
 #   pc4: pedidos-4, validacion-4
 #
 # Cada puerto se publica solo en MI_IP, la IP de esta PC. Entre PCs no hay depends_on: cada
@@ -20,6 +20,7 @@ x-rabbit: &rabbit
   RABBIT_USER: ${RABBIT_USER:?Falta RABBIT_USER en .env.distribuido}
   RABBIT_PASS: ${RABBIT_PASS:?Falta RABBIT_PASS en .env.distribuido}
   INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Falta INTERNAL_TOKEN en .env.distribuido}
+  SESION_CLAVE: ${SESION_CLAVE:?Falta SESION_CLAVE en .env.distribuido}
 
 x-redis: &redis
   REDIS_HOST: ${PC1_IP:?Falta PC1_IP (usa deploy/levantar.sh)}
@@ -123,6 +124,7 @@ services:
       PEDIDOS_3: ${PC3_IP}:8103
       PEDIDOS_4: ${PC4_IP:?Falta PC4_IP (usa deploy/levantar.sh)}:8104
       INVENTARIO: ${PC2_IP}:8120
+      USUARIOS: ${PC3_IP}:8150
       MONITOR: ${PC1_IP}:8140
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Falta INTERNAL_TOKEN en .env.distribuido}
     ports: ["${MI_IP}:8080:8080"]
@@ -228,6 +230,33 @@ services:
       DB_PASS: ${PAGOS_DB_PASS:?Falta PAGOS_DB_PASS en .env.distribuido}
     ports: ["${MI_IP}:8130:8080"]
 
+  usuarios-db:
+    <<: *postgres
+    profiles: [pc3]
+    environment:
+      POSTGRES_DB: usuarios
+      POSTGRES_USER: ${USUARIOS_DB_USER:?Falta USUARIOS_DB_USER en .env.distribuido}
+      POSTGRES_PASSWORD: ${USUARIOS_DB_PASS:?Falta USUARIOS_DB_PASS en .env.distribuido}
+    volumes:
+      - usuarios_datos:/var/lib/postgresql/data
+      - ./infra/postgres/usuarios.sql:/docker-entrypoint-initdb.d/usuarios.sql:ro
+
+  usuarios:
+    <<: *java
+    profiles: [pc3]
+    container_name: usuarios
+    image: pedidos-distribuidos/usuarios
+    build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: usuarios } }
+    environment:
+      <<: *rabbit
+      PROCESO: usuarios
+      DB_URL: jdbc:postgresql://usuarios-db:5432/usuarios
+      DB_USER: ${USUARIOS_DB_USER:?Falta USUARIOS_DB_USER en .env.distribuido}
+      DB_PASS: ${USUARIOS_DB_PASS:?Falta USUARIOS_DB_PASS en .env.distribuido}
+      ADMIN_USUARIO: ${ADMIN_USUARIO:?Falta ADMIN_USUARIO en .env.distribuido}
+      ADMIN_CLAVE: ${ADMIN_CLAVE:?Falta ADMIN_CLAVE en .env.distribuido}
+    ports: ["${MI_IP}:8150:8080"]
+
   pedidos-3:
     <<: *pedidos
     profiles: [pc3]
@@ -262,3 +291,4 @@ volumes:
   inventario_datos:
   pedidos_datos:
   pagos_datos:
+  usuarios_datos:

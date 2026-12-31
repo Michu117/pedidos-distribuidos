@@ -1,5 +1,5 @@
 # Una sola imagen para todos los servicios Java. MODULO es la carpeta dentro de servicios/.
-# La etapa de compilacion no usa MODULO, asi que Docker la hace una vez para los cinco servicios.
+# La etapa de compilacion no usa MODULO, asi que Docker la hace una vez para todos los servicios.
 FROM maven:3.9-eclipse-temurin-21 AS compilar
 WORKDIR /src
 COPY pom.xml .

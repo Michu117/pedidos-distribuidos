@@ -16,3 +16,5 @@ spring:
 tienda:
   cola-nodo: true        # mensajes de los algoritmos y de control
   cola-negocio: true     # comandos y respuestas de la compra
+  rutas:
+    libres: /api/productos      # reiniciar un producto es solo para admin

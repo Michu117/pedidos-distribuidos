@@ -13,6 +13,10 @@ import ec.unl.tienda.comun.Tipos;
 import ec.unl.tienda.comun.Trazas;
 import ec.unl.tienda.comun.bus.BusEnMemoria;
 import ec.unl.tienda.comun.provisional.RelojProvisional;
+import ec.unl.tienda.comun.web.FirmaSesion;
+import ec.unl.tienda.comun.web.Usuario;
+import jakarta.servlet.http.Cookie;
+import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 import java.util.concurrent.Callable;
@@ -43,7 +47,8 @@ import org.testcontainers.utility.MountableFile;
  */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {"PROCESO=pedidos-1", "NODO_ID=1", "NODOS_PEDIDOS=1,2,3,4", "MUTEX_MODE=ricart",
-        "INTERNAL_TOKEN=token", "RABBIT_HOST=ninguno", "RABBIT_USER=u", "RABBIT_PASS=p",
+        "INTERNAL_TOKEN=token",
+        "SESION_CLAVE=clave-de-prueba-de-al-menos-32-caracteres", "RABBIT_HOST=ninguno", "RABBIT_USER=u", "RABBIT_PASS=p",
         "LATIDO_MS=50", "CAIDA_MS=200", "INGRESO_MS=300", "ESPERA_OK_MS=100", "ESPERA_COORDINATOR_MS=200"})
 @AutoConfigureMockMvc
 class PedidosTest {
@@ -101,8 +106,13 @@ class PedidosTest {
         otros.limpiar();
     }
 
+    private static Cookie sesion(String usuario, String rol) {
+        return new Cookie("sesion", new FirmaSesion("clave-de-prueba-de-al-menos-32-caracteres")
+                .crear(new Usuario(usuario, rol), Instant.now()));
+    }
+
     private static MockHttpServletRequestBuilder compra(String clave, String cuerpo) {
-        return post("/api/pedidos").header("X-Internal-Token", "token").header("Idempotency-Key", clave)
+        return post("/api/pedidos").header("X-Internal-Token", "token").cookie(sesion("ana", "cliente")).header("Idempotency-Key", clave)
                 .contentType(MediaType.APPLICATION_JSON).content(cuerpo);
     }
 
@@ -117,7 +127,7 @@ class PedidosTest {
     }
 
     private JsonNode ver(String pedido) throws Exception {
-        return json.readTree(web.perform(get("/api/pedidos/" + pedido).header("X-Internal-Token", "token"))
+        return json.readTree(web.perform(get("/api/pedidos/" + pedido).header("X-Internal-Token", "token").cookie(sesion("ana", "cliente")))
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
     }
 
@@ -139,8 +149,8 @@ class PedidosTest {
     private String aMedias(int nodo, String estado, String total) {
         UUID id = UUID.randomUUID();
         sql.sql("""
-                INSERT INTO pedidos (id, clave_idempotencia, estado, nodo_responsable, total, metodo_pago, creado_en, actualizado_en)
-                VALUES (?, ?, ?, ?, CAST(? AS numeric), 'tarjeta-ok', now(), now())""")
+                INSERT INTO pedidos (id, usuario, clave_idempotencia, estado, nodo_responsable, total, metodo_pago, creado_en, actualizado_en)
+                VALUES (?, 'ana', ?, ?, ?, CAST(? AS numeric), 'tarjeta-ok', now(), now())""")
                 .params(id, id.toString(), estado, nodo, total).update();
         sql.sql("INSERT INTO pedido_items VALUES (?, 7, 2, 12.50)").param(id).update();
         return id.toString();
@@ -249,10 +259,41 @@ class PedidosTest {
                     .andExpect(jsonPath("$.error").value("PETICION_INVALIDA"))
                     .andExpect(jsonPath("$.mensaje").isNotEmpty());
         }
-        web.perform(post("/api/pedidos").header("X-Internal-Token", "token").contentType(MediaType.APPLICATION_JSON)
+        web.perform(post("/api/pedidos").header("X-Internal-Token", "token").cookie(sesion("ana", "cliente")).contentType(MediaType.APPLICATION_JSON)
                 .content(cuerpo(1, "tarjeta-ok"))).andExpect(status().isBadRequest());
-        web.perform(get("/api/pedidos/" + UUID.randomUUID()).header("X-Internal-Token", "token"))
+        web.perform(get("/api/pedidos/" + UUID.randomUUID()).header("X-Internal-Token", "token").cookie(sesion("ana", "cliente")))
                 .andExpect(status().isNotFound()).andExpect(jsonPath("$.error").value("NO_ENCONTRADO"));
         web.perform(get("/api/pedidos")).andExpect(status().isForbidden());
+    }
+
+    @Test
+    void cadaClienteVeSoloSusPedidos() throws Exception {
+        String clave = UUID.randomUUID().toString();
+        String deAna = comprar(clave, 1, "tarjeta-ok");
+        assertThat(ver(deAna).path("usuario").asText()).isEqualTo("ana");
+
+        web.perform(get("/api/pedidos/" + deAna).header("X-Internal-Token", "token").cookie(sesion("luis", "cliente")))
+                .andExpect(status().isNotFound());
+        assertThat(listar("luis", "cliente")).doesNotContain(deAna);
+        assertThat(listar("ana", "cliente")).contains(deAna);
+        assertThat(listar("jefe", "admin")).contains(deAna);
+
+        // Repetir la clave de Ana no le muestra su pedido a otro, este o no en Redis
+        web.perform(post("/api/pedidos").header("X-Internal-Token", "token").cookie(sesion("luis", "cliente"))
+                .header("Idempotency-Key", clave).contentType(MediaType.APPLICATION_JSON).content(cuerpo(1, "tarjeta-ok")))
+                .andExpect(status().isConflict()).andExpect(jsonPath("$.error").value("CLAVE_EN_USO"));
+    }
+
+    @Test
+    void sinSesionNoSeCompraNiSeVenPedidos() throws Exception {
+        web.perform(get("/api/pedidos").header("X-Internal-Token", "token")).andExpect(status().isUnauthorized());
+        web.perform(post("/api/pedidos").header("X-Internal-Token", "token").header("Idempotency-Key", "sin-sesion")
+                .contentType(MediaType.APPLICATION_JSON).content(cuerpo(1, "tarjeta-ok")))
+                .andExpect(status().isUnauthorized());
+    }
+
+    private String listar(String usuario, String rol) throws Exception {
+        return web.perform(get("/api/pedidos").header("X-Internal-Token", "token").cookie(sesion(usuario, rol)))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString();
     }
 }

@@ -9,6 +9,10 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import ec.unl.tienda.comun.Mensaje;
 import ec.unl.tienda.comun.Tipos;
 import ec.unl.tienda.comun.bus.BusEnMemoria;
+import ec.unl.tienda.comun.web.FirmaSesion;
+import ec.unl.tienda.comun.web.Usuario;
+import jakarta.servlet.http.Cookie;
+import java.time.Instant;
 import ec.unl.tienda.comun.provisional.RelojProvisional;
 import java.util.Map;
 import java.util.UUID;
@@ -37,6 +41,7 @@ import org.testcontainers.utility.MountableFile;
 /** Inventario con PostgreSQL y Redis reales y la tabla de infra/postgres. Se omite sin Docker. */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {"PROCESO=inventario", "INTERNAL_TOKEN=token",
+        "SESION_CLAVE=clave-de-prueba-de-al-menos-32-caracteres",
         "RABBIT_HOST=ninguno", "RABBIT_USER=u", "RABBIT_PASS=p"})
 @AutoConfigureMockMvc
 class ServicioInventarioTest {
@@ -103,7 +108,7 @@ class ServicioInventarioTest {
     }
 
     private void reiniciar(int stock) throws Exception {
-        web.perform(post("/api/productos/1/reiniciar").header("X-Internal-Token", "token")
+        web.perform(post("/api/productos/1/reiniciar").header("X-Internal-Token", "token").cookie(sesion("admin"))
                         .contentType(MediaType.APPLICATION_JSON).content("{\"stock\":" + stock + "}"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.disponible").value(stock))
                 .andExpect(jsonPath("$.sobreventa").value(false));
@@ -211,9 +216,22 @@ class ServicioInventarioTest {
 
     @Test
     void reiniciarValidaLoQueRecibe() throws Exception {
-        web.perform(post("/api/productos/999/reiniciar").header("X-Internal-Token", "token")
+        web.perform(post("/api/productos/999/reiniciar").header("X-Internal-Token", "token").cookie(sesion("admin"))
                 .contentType(MediaType.APPLICATION_JSON).content("{\"stock\":1}")).andExpect(status().isNotFound());
-        web.perform(post("/api/productos/1/reiniciar").header("X-Internal-Token", "token")
+        web.perform(post("/api/productos/1/reiniciar").header("X-Internal-Token", "token").cookie(sesion("admin"))
                 .contentType(MediaType.APPLICATION_JSON).content("{}")).andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void soloUnAdministradorReinicia() throws Exception {
+        web.perform(post("/api/productos/1/reiniciar").header("X-Internal-Token", "token")
+                .contentType(MediaType.APPLICATION_JSON).content("{\"stock\":5}")).andExpect(status().isUnauthorized());
+        web.perform(post("/api/productos/1/reiniciar").header("X-Internal-Token", "token").cookie(sesion("cliente"))
+                .contentType(MediaType.APPLICATION_JSON).content("{\"stock\":5}")).andExpect(status().isForbidden());
+    }
+
+    private static Cookie sesion(String rol) {
+        return new Cookie("sesion", new FirmaSesion("clave-de-prueba-de-al-menos-32-caracteres")
+                .crear(new Usuario("alguien", rol), Instant.now()));
     }
 }

@@ -26,6 +26,7 @@
     <module>servicios/pagos</module>
     <module>servicios/validacion</module>
     <module>servicios/monitor</module>
+    <module>servicios/usuarios</module>
   </modules>
 
   <properties>

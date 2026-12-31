@@ -35,12 +35,12 @@ public class PedidoRepositorio {
 
     /** Falso si ya habia un pedido con esa clave. */
     @Transactional
-    public boolean crear(UUID id, String clave, int nodo, String metodo, Map<Long, Integer> items) {
+    public boolean crear(UUID id, String usuario, String clave, int nodo, String metodo, Map<Long, Integer> items) {
         int nuevos = base.sql("""
-                INSERT INTO pedidos (id, clave_idempotencia, estado, nodo_responsable, metodo_pago, creado_en, actualizado_en)
-                VALUES (:id, :clave, 'RECIBIDO', :nodo, :metodo, :ahora, :ahora)
+                INSERT INTO pedidos (id, usuario, clave_idempotencia, estado, nodo_responsable, metodo_pago, creado_en, actualizado_en)
+                VALUES (:id, :usuario, :clave, 'RECIBIDO', :nodo, :metodo, :ahora, :ahora)
                 ON CONFLICT (clave_idempotencia) DO NOTHING""")
-                .param("id", id).param("clave", clave).param("nodo", nodo).param("metodo", metodo)
+                .param("id", id).param("usuario", usuario).param("clave", clave).param("nodo", nodo).param("metodo", metodo)
                 .param("ahora", ahora()).update();
         if (nuevos == 0) {
             return false;
@@ -61,7 +61,12 @@ public class PedidoRepositorio {
 
     /** Los ultimos 200, del mas nuevo al mas viejo. */
     public List<Pedido> recientes() {
-        return leer("ORDER BY creado_en DESC, id LIMIT :valor", RECIENTES);
+        return leer("ORDER BY creado_en DESC, id LIMIT " + RECIENTES, null);
+    }
+
+    /** Lo mismo, solo con los pedidos de un usuario. */
+    public List<Pedido> recientesDe(String usuario) {
+        return leer("WHERE usuario = :valor ORDER BY creado_en DESC, id LIMIT " + RECIENTES, usuario);
     }
 
     public List<UUID> pendientesDe(int nodo) {
@@ -119,13 +124,14 @@ public class PedidoRepositorio {
                         fila.getLong("producto_id"), fila.getInt("cantidad"), fila.getBigDecimal("precio_unitario"))))
                 .list().stream()
                 .collect(Collectors.groupingBy(Linea::pedido, Collectors.mapping(Linea::item, Collectors.toList())));
-        return pedidos.stream().map(p -> new Pedido(p.id(), p.estado(), p.nodoResponsable(), p.total(), p.metodoPago(),
+        return pedidos.stream().map(p -> new Pedido(p.id(), p.usuario(), p.estado(), p.nodoResponsable(), p.total(), p.metodoPago(),
                 p.pagoId(), p.motivo(), p.creadoEn(), p.actualizadoEn(), items.getOrDefault(p.id(), List.of()))).toList();
     }
 
     private static Pedido pedido(ResultSet fila) throws SQLException {
-        return new Pedido(fila.getObject("id", UUID.class), EstadoPedido.valueOf(fila.getString("estado")),
-                fila.getInt("nodo_responsable"), fila.getBigDecimal("total"), fila.getString("metodo_pago"),
+        return new Pedido(fila.getObject("id", UUID.class), fila.getString("usuario"),
+                EstadoPedido.valueOf(fila.getString("estado")), fila.getInt("nodo_responsable"),
+                fila.getBigDecimal("total"), fila.getString("metodo_pago"),
                 fila.getObject("pago_id", UUID.class), fila.getString("motivo"),
                 fila.getObject("creado_en", OffsetDateTime.class).toInstant(),
                 fila.getObject("actualizado_en", OffsetDateTime.class).toInstant(), List.of());

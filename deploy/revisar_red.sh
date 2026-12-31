@@ -25,6 +25,7 @@ COMPONENTES=(
   "pedidos-2|pc2|8102|si"
   "validacion-2|pc2|8112|si"
   "pagos|pc3|8130|si"
+  "usuarios|pc3|8150|si"
   "base de pedidos|pc3|5433|no"
   "pedidos-3|pc3|8103|si"
   "validacion-3|pc3|8113|si"

@@ -75,6 +75,7 @@ class BusRabbitTest {
                 .web(WebApplicationType.SERVLET)
                 .properties("spring.config.import=classpath:comun.yml", "server.port=0",
                         "PROCESO=" + proceso, "INTERNAL_TOKEN=token",
+        "SESION_CLAVE=clave-de-prueba-de-al-menos-32-caracteres",
                         "RABBIT_HOST=" + RABBIT.getHost(), "spring.rabbitmq.port=" + RABBIT.getAmqpPort(),
                         "RABBIT_USER=guest", "RABBIT_PASS=guest",
                         "tienda.cola-nodo=true", "tienda.cola-negocio=" + negocio)

@@ -1,6 +1,8 @@
 package ec.unl.tienda.pedidos.controlador;
 
 import ec.unl.tienda.comun.web.ErrorApi;
+import ec.unl.tienda.comun.web.FiltroSesion;
+import ec.unl.tienda.comun.web.Usuario;
 import ec.unl.tienda.pedidos.modelo.EstadoPedido;
 import ec.unl.tienda.pedidos.modelo.Pedido;
 import ec.unl.tienda.pedidos.procesador.ProcesadorCompra;
@@ -21,6 +23,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestAttribute;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
@@ -64,7 +67,8 @@ public class PedidoControlador {
      */
     @PostMapping
     @ResponseStatus(HttpStatus.ACCEPTED)
-    public Respuesta crear(@RequestHeader(value = "Idempotency-Key", required = false) String clave,
+    public Respuesta crear(@RequestAttribute(FiltroSesion.USUARIO) Usuario usuario,
+                           @RequestHeader(value = "Idempotency-Key", required = false) String clave,
                            @RequestBody Peticion peticion) {
         exigir(clave != null && !clave.isBlank() && clave.length() <= CLAVE_MAXIMA,
                 "Falta el encabezado Idempotency-Key, de hasta " + CLAVE_MAXIMA + " caracteres");
@@ -74,13 +78,13 @@ public class PedidoControlador {
         Optional<Pedido> repetido = Optional.ofNullable(intentar(() -> redis.opsForValue().get(claveRedis)))
                 .flatMap(id -> pedidos.porId(UUID.fromString(id)));
         if (repetido.isPresent()) {
-            return respuesta(repetido.get());
+            return respuesta(repetido.get(), usuario);
         }
 
         UUID id = UUID.randomUUID();
-        boolean nuevo = pedidos.crear(id, clave, yo, peticion.metodo(), items);
+        boolean nuevo = pedidos.crear(id, usuario.nombre(), clave, yo, peticion.metodo(), items);
         Respuesta respuesta = nuevo ? new Respuesta(id, EstadoPedido.RECIBIDO)
-                : respuesta(pedidos.porClave(clave).orElseThrow());
+                : respuesta(pedidos.porClave(clave).orElseThrow(), usuario);
         if (nuevo) {
             procesador.procesar(id);
         }
@@ -89,13 +93,14 @@ public class PedidoControlador {
     }
 
     @GetMapping
-    public List<Pedido> listar() {
-        return pedidos.recientes();
+    public List<Pedido> listar(@RequestAttribute(FiltroSesion.USUARIO) Usuario usuario) {
+        return usuario.esAdmin() ? pedidos.recientes() : pedidos.recientesDe(usuario.nombre());
     }
 
     @GetMapping("/{id}")
-    public Pedido obtener(@PathVariable UUID id) {
-        return pedidos.porId(id).orElseThrow(
+    public Pedido obtener(@RequestAttribute(FiltroSesion.USUARIO) Usuario usuario, @PathVariable UUID id) {
+        // El pedido de otro cliente se responde igual que uno que no existe
+        return pedidos.porId(id).filter(p -> usuario.esAdmin() || p.usuario().equals(usuario.nombre())).orElseThrow(
                 () -> new ErrorApi(HttpStatus.NOT_FOUND, "NO_ENCONTRADO", "No existe el pedido " + id));
     }
 
@@ -112,7 +117,11 @@ public class PedidoControlador {
         return items;
     }
 
-    private static Respuesta respuesta(Pedido p) {
+    /** Un pedido que ya existia. La clave de otro usuario no deja ver su pedido. */
+    private static Respuesta respuesta(Pedido p, Usuario usuario) {
+        if (!p.usuario().equals(usuario.nombre())) {
+            throw new ErrorApi(HttpStatus.CONFLICT, "CLAVE_EN_USO", "Esa Idempotency-Key ya se uso en otra compra");
+        }
         return new Respuesta(p.id(), p.estado());
     }
 

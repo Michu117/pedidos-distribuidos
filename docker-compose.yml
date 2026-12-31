@@ -15,6 +15,7 @@ x-rabbit: &rabbit
   RABBIT_USER: ${RABBIT_USER:?Falta RABBIT_USER en .env (ver .env.example)}
   RABBIT_PASS: ${RABBIT_PASS:?Falta RABBIT_PASS en .env (ver .env.example)}
   INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Falta INTERNAL_TOKEN en .env (ver .env.example)}
+  SESION_CLAVE: ${SESION_CLAVE:?Falta SESION_CLAVE en .env (ver .env.example)}
 
 x-redis: &redis
   REDIS_HOST: redis
@@ -127,6 +128,16 @@ services:
       - pagos_datos:/var/lib/postgresql/data
       - ./infra/postgres/pagos.sql:/docker-entrypoint-initdb.d/pagos.sql:ro
 
+  usuarios-db:
+    <<: *postgres
+    environment:
+      POSTGRES_DB: usuarios
+      POSTGRES_USER: ${USUARIOS_DB_USER:?Falta USUARIOS_DB_USER en .env (ver .env.example)}
+      POSTGRES_PASSWORD: ${USUARIOS_DB_PASS:?Falta USUARIOS_DB_PASS en .env (ver .env.example)}
+    volumes:
+      - usuarios_datos:/var/lib/postgresql/data
+      - ./infra/postgres/usuarios.sql:/docker-entrypoint-initdb.d/usuarios.sql:ro
+
   # ---------------------------------------------------------------- Pedidos: cuatro nodos
   pedidos-1:
     <<: *pedidos
@@ -194,6 +205,20 @@ services:
       DB_USER: ${PAGOS_DB_USER:?Falta PAGOS_DB_USER en .env (ver .env.example)}
       DB_PASS: ${PAGOS_DB_PASS:?Falta PAGOS_DB_PASS en .env (ver .env.example)}
 
+  usuarios:
+    <<: *java
+    container_name: usuarios
+    image: pedidos-distribuidos/usuarios
+    build: { context: ., dockerfile: Dockerfile.java, args: { MODULO: usuarios } }
+    environment:
+      <<: *rabbit
+      PROCESO: usuarios
+      DB_URL: jdbc:postgresql://usuarios-db:5432/usuarios
+      DB_USER: ${USUARIOS_DB_USER:?Falta USUARIOS_DB_USER en .env (ver .env.example)}
+      DB_PASS: ${USUARIOS_DB_PASS:?Falta USUARIOS_DB_PASS en .env (ver .env.example)}
+      ADMIN_USUARIO: ${ADMIN_USUARIO:?Falta ADMIN_USUARIO en .env (ver .env.example)}
+      ADMIN_CLAVE: ${ADMIN_CLAVE:?Falta ADMIN_CLAVE en .env (ver .env.example)}
+
   monitor:
     <<: *java
     container_name: monitor
@@ -216,6 +241,7 @@ services:
       PEDIDOS_3: pedidos-3:8080
       PEDIDOS_4: pedidos-4:8080
       INVENTARIO: inventario:8080
+      USUARIOS: usuarios:8080
       MONITOR: monitor:8080
       INTERNAL_TOKEN: ${INTERNAL_TOKEN:?Falta INTERNAL_TOKEN en .env (ver .env.example)}
     ports: ["8080:8080"]
@@ -225,3 +251,4 @@ volumes:
   pedidos_datos:
   inventario_datos:
   pagos_datos:
+  usuarios_datos:
