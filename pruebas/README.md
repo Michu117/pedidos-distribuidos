@@ -35,6 +35,7 @@ Cada prueba termina con:
 | `p10_sin_pc4.py` | La tienda vende sin pc4 | |
 | `c1_carga.py` | 100 pedidos con 1, 5 y 20 clientes. M2 y M3 | |
 | `c2_caida_inventario.py` | Inventario apagado 10 s con pedidos en curso. M5 | En cuatro, se apaga a mano en pc2 |
+| `c3_caida_servicios.py` | Se apaga cada contenedor, uno por uno: el resto responde y ningún pedido queda a medias | Solo en una PC. No va en `todas.py` |
 | `m6_orden.py archivo.csv` | M6 sobre un CSV descargado del Monitor | |
 | `m01_contenedores.py` | M1 | |
 | `m14_m17_consenso.py` | M14 a M17: 40 casos con traidor y 10 sin traidor | |
