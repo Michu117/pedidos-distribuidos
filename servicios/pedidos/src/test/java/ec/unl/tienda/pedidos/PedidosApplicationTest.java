@@ -20,6 +20,7 @@ import ec.unl.tienda.comun.simulado.PagosSimulado;
 import ec.unl.tienda.comun.simulado.ValidacionSimulada;
 import ec.unl.tienda.pedidos.modelo.EstadoPedido;
 import ec.unl.tienda.pedidos.modelo.Pedido;
+import ec.unl.tienda.pedidos.procesador.ProcesadorCompra;
 import ec.unl.tienda.pedidos.repositorio.ItemPedidoRepositorio;
 import ec.unl.tienda.pedidos.repositorio.PedidoRepositorio;
 import java.math.BigDecimal;
@@ -97,6 +98,11 @@ class PedidosApplicationTest {
         @Bean
         javax.sql.DataSource dataSource() {
             return mock(javax.sql.DataSource.class);
+        }
+
+        @Bean
+        ProcesadorCompra procesadorCompra() {
+            return mock(ProcesadorCompra.class);
         }
     }
 
