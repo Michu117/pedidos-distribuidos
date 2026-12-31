@@ -14,7 +14,7 @@ import org.springframework.context.annotation.Bean;
 import org.springframework.test.web.servlet.MockMvc;
 
 /** En la base el Monitor solo arranca. */
-@SpringBootTest(properties = {"PROCESO=monitor", "RABBIT_HOST=ninguno", "RABBIT_USER=u", "RABBIT_PASS=p", "INTERNAL_TOKEN=token"})
+@SpringBootTest(properties = {"PROCESO=monitor", "RABBIT_HOST=ninguno", "RABBIT_USER=u", "RABBIT_PASS=p", "INTERNAL_TOKEN=token", "tienda.monitor.rabbit-activo=false"})
 @AutoConfigureMockMvc
 class MonitorApplicationTest {
 
