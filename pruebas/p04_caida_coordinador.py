@@ -36,7 +36,8 @@ def una_vez(tienda):
         finales = tienda.esperar_final(pedidos, 90)
         mensajes = tienda.exportar(desde=desde)
     finally:
-        tienda.encender(CAIDO)  # al arrancar de nuevo ya no tiene el retraso
+        tienda.encender(CAIDO)
+        tienda.red([CAIDO])  # si solo se corto la red, el proceso conserva el retraso
     tiempo, elegidos = sin_coordinador(mensajes)
     tienda.medir("M11", round(tiempo, 2), "s")
     tienda.medir("M12", 100 * (elegidos == {3}), "%", 100, elegidos == {3})
