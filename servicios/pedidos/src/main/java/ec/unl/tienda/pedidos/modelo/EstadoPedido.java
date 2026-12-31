@@ -1,16 +1,13 @@
 package ec.unl.tienda.pedidos.modelo;
 
 /**
- * Estados del pedido (seccion 8.1 de la constitucion).
- * RECIBIDO -> STOCK_RESERVADO -> PAGO_AUTORIZADO -> VALIDADO -> CONFIRMADO.
- * Cualquier fallo lleva a COMPENSANDO -> RECHAZADO.
+ * Estados del pedido (constitucion, seccion 8.1).
+ * RECIBIDO, STOCK_RESERVADO, PAGO_AUTORIZADO, VALIDADO, CONFIRMADO; o COMPENSANDO y RECHAZADO.
  */
 public enum EstadoPedido {
-    RECIBIDO,
-    STOCK_RESERVADO,
-    PAGO_AUTORIZADO,
-    VALIDADO,
-    CONFIRMADO,
-    COMPENSANDO,
-    RECHAZADO
+    RECIBIDO, STOCK_RESERVADO, PAGO_AUTORIZADO, VALIDADO, CONFIRMADO, COMPENSANDO, RECHAZADO;
+
+    public boolean esFinal() {
+        return this == CONFIRMADO || this == RECHAZADO;
+    }
 }

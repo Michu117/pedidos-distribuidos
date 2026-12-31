@@ -2,101 +2,136 @@ package ec.unl.tienda.pedidos.repositorio;
 
 import ec.unl.tienda.pedidos.modelo.EstadoPedido;
 import ec.unl.tienda.pedidos.modelo.Pedido;
+import ec.unl.tienda.pedidos.modelo.Pedido.Item;
 import java.math.BigDecimal;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
-import org.springframework.jdbc.core.JdbcTemplate;
-import org.springframework.jdbc.core.RowMapper;
+import java.util.stream.Collectors;
+import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 /**
- * Acceso a las tablas de pedidos (seccion 8.4). Todas las operaciones usan el id del pedido como
- * clave de idempotencia y nodo_responsable para la recuperacion del coordinador.
+ * Tablas pedidos y pedido_items. Todo cambio exige que el pedido siga a nombre de este nodo: si otro
+ * lo retomo porque dio a este por caido, el cambio no se aplica y este nodo lo deja.
  */
 @Repository
 public class PedidoRepositorio {
 
-    private static final String BASE = """
-        SELECT p.id, p.clave_idempotencia, p.estado, p.nodo_responsable, p.total,
-               p.metodo_pago, p.pago_id, p.motivo, p.creado_en, p.actualizado_en
-        FROM pedidos p
-        """;
+    private static final int RECIENTES = 200;
 
-    private final JdbcTemplate jdbc;
-    private final ItemPedidoRepositorio itemsRepo;
-    private final RowMapper<Pedido> pedidosMapper;
+    private final JdbcClient base;
 
-    public PedidoRepositorio(JdbcTemplate jdbc, ItemPedidoRepositorio itemsRepo) {
-        this.jdbc = jdbc;
-        this.itemsRepo = itemsRepo;
-        this.pedidosMapper = (rs, num) -> {
-            UUID id = (UUID) rs.getObject("id");
-            List<Pedido.ItemPedido> items = itemsRepo.itemsPara(id);
-            return new Pedido(
-                id,
-                rs.getString("clave_idempotencia"),
-                EstadoPedido.valueOf(rs.getString("estado")),
-                rs.getInt("nodo_responsable"),
-                rs.getBigDecimal("total"),
-                rs.getString("metodo_pago"),
-                (UUID) rs.getObject("pago_id"),
-                rs.getString("motivo"),
-                rs.getTimestamp("creado_en").toInstant(),
-                rs.getTimestamp("actualizado_en").toInstant(),
-                items
-            );
-        };
+    public PedidoRepositorio(JdbcClient base) {
+        this.base = base;
     }
 
-    public Optional<Pedido> porClaveIdempotencia(String clave) {
-        List<Pedido> resultado = jdbc.query(BASE + "WHERE p.clave_idempotencia = ?", pedidosMapper, clave);
-        return resultado.isEmpty() ? Optional.empty() : Optional.of(resultado.get(0));
+    /** Falso si ya habia un pedido con esa clave. */
+    @Transactional
+    public boolean crear(UUID id, String clave, int nodo, String metodo, Map<Long, Integer> items) {
+        int nuevos = base.sql("""
+                INSERT INTO pedidos (id, clave_idempotencia, estado, nodo_responsable, metodo_pago, creado_en, actualizado_en)
+                VALUES (:id, :clave, 'RECIBIDO', :nodo, :metodo, :ahora, :ahora)
+                ON CONFLICT (clave_idempotencia) DO NOTHING""")
+                .param("id", id).param("clave", clave).param("nodo", nodo).param("metodo", metodo)
+                .param("ahora", ahora()).update();
+        if (nuevos == 0) {
+            return false;
+        }
+        items.forEach((producto, cantidad) -> base
+                .sql("INSERT INTO pedido_items (pedido_id, producto_id, cantidad) VALUES (:id, :producto, :cantidad)")
+                .param("id", id).param("producto", producto).param("cantidad", cantidad).update());
+        return true;
     }
 
     public Optional<Pedido> porId(UUID id) {
-        List<Pedido> resultado = jdbc.query(BASE + "WHERE p.id = ?", pedidosMapper, id);
-        return resultado.isEmpty() ? Optional.empty() : Optional.of(resultado.get(0));
+        return leer("WHERE id = :valor", id).stream().findFirst();
     }
 
-    public List<Pedido> todos() {
-        return jdbc.query(BASE + "ORDER BY p.creado_en DESC", pedidosMapper);
+    public Optional<Pedido> porClave(String clave) {
+        return leer("WHERE clave_idempotencia = :valor", clave).stream().findFirst();
     }
 
-    public UUID guardar(String claveIdempotencia, int nodoResponsable, BigDecimal total,
-                        String metodoPago, List<Pedido.ItemPedido> items) {
-        UUID id = UUID.randomUUID();
-        jdbc.update(
-            "INSERT INTO pedidos (id, clave_idempotencia, estado, nodo_responsable, total, metodo_pago, creado_en, actualizado_en) " +
-            "VALUES (?, ?, 'RECIBIDO', ?, ?, ?, NOW(), NOW())",
-            id, claveIdempotencia, nodoResponsable, total, metodoPago);
-        for (Pedido.ItemPedido item : items) {
-            jdbc.update(
-                "INSERT INTO pedido_items (pedido_id, producto_id, cantidad, precio_unitario) VALUES (?, ?, ?, ?)",
-                id, item.productoId(), item.cantidad(), item.precioUnitario());
+    /** Los ultimos 200, del mas nuevo al mas viejo. */
+    public List<Pedido> recientes() {
+        return leer("ORDER BY creado_en DESC, id LIMIT :valor", RECIENTES);
+    }
+
+    public List<UUID> pendientesDe(int nodo) {
+        return base.sql("""
+                SELECT id FROM pedidos WHERE nodo_responsable = :nodo AND estado NOT IN ('CONFIRMADO', 'RECHAZADO')
+                ORDER BY creado_en""").param("nodo", nodo).query(UUID.class).list();
+    }
+
+    /** Toma un pedido de un nodo caido (seccion 7.3). Verdadero solo para quien cambio la fila. */
+    public boolean tomar(UUID id, int caido, int yo) {
+        return base.sql("""
+                UPDATE pedidos SET nodo_responsable = :yo WHERE id = :id AND nodo_responsable = :caido
+                AND estado NOT IN ('CONFIRMADO', 'RECHAZADO')""")
+                .param("yo", yo).param("id", id).param("caido", caido).update() == 1;
+    }
+
+    /** Guarda los precios y el total junto con el estado STOCK_RESERVADO. */
+    @Transactional
+    public boolean stockReservado(UUID id, int yo, Map<Long, BigDecimal> precios, BigDecimal total) {
+        boolean cambio = base.sql("""
+                UPDATE pedidos SET estado = 'STOCK_RESERVADO', total = :total, actualizado_en = :ahora
+                WHERE id = :id AND nodo_responsable = :yo AND estado = 'RECIBIDO'""")
+                .param("total", total).param("ahora", ahora()).param("id", id).param("yo", yo).update() == 1;
+        if (cambio) {
+            precios.forEach((producto, precio) -> base.sql("""
+                    UPDATE pedido_items SET precio_unitario = :precio
+                    WHERE pedido_id = :id AND producto_id = :producto""")
+                    .param("precio", precio).param("id", id).param("producto", producto).update());
         }
-        return id;
+        return cambio;
     }
 
-    public int actualizarEstado(UUID id, EstadoPedido estado, String metodoPago, UUID pagoId,
-                                String motivo, BigDecimal total) {
-        return jdbc.update(
-            "UPDATE pedidos SET estado = ?, metodo_pago = COALESCE(?, metodo_pago), " +
-            "pago_id = COALESCE(?, pago_id), motivo = COALESCE(?, motivo), " +
-            "total = COALESCE(?, total), actualizado_en = NOW() WHERE id = ?",
-            estado.name(), metodoPago, pagoId, motivo, total, id);
+    /** pagoId y motivo se conservan si llegan en null. */
+    public boolean cambiar(UUID id, int yo, EstadoPedido desde, EstadoPedido hasta, UUID pagoId, String motivo) {
+        return base.sql("""
+                UPDATE pedidos SET estado = :hasta, pago_id = COALESCE(CAST(:pago AS uuid), pago_id),
+                       motivo = COALESCE(CAST(:motivo AS text), motivo), actualizado_en = :ahora
+                WHERE id = :id AND nodo_responsable = :yo AND estado = :desde""")
+                .param("hasta", hasta.name()).param("pago", pagoId).param("motivo", motivo).param("ahora", ahora())
+                .param("id", id).param("yo", yo).param("desde", desde.name()).update() == 1;
     }
 
-    public int asignarNodoResponsable(UUID id, int nodoCaido, int nodoNuevo) {
-        return jdbc.update(
-            "UPDATE pedidos SET nodo_responsable = ? WHERE id = ? AND nodo_responsable = ?",
-            nodoNuevo, id, nodoCaido);
+    private List<Pedido> leer(String filtro, Object valor) {
+        List<Pedido> pedidos = base.sql("SELECT * FROM pedidos " + filtro).param("valor", valor)
+                .query((fila, n) -> pedido(fila)).list();
+        if (pedidos.isEmpty()) {
+            return pedidos;
+        }
+        record Linea(UUID pedido, Item item) {
+        }
+        Map<UUID, List<Item>> items = base
+                .sql("SELECT * FROM pedido_items WHERE pedido_id IN (:ids) ORDER BY producto_id")
+                .param("ids", pedidos.stream().map(Pedido::id).toList())
+                .query((fila, n) -> new Linea(fila.getObject("pedido_id", UUID.class), new Item(
+                        fila.getLong("producto_id"), fila.getInt("cantidad"), fila.getBigDecimal("precio_unitario"))))
+                .list().stream()
+                .collect(Collectors.groupingBy(Linea::pedido, Collectors.mapping(Linea::item, Collectors.toList())));
+        return pedidos.stream().map(p -> new Pedido(p.id(), p.estado(), p.nodoResponsable(), p.total(), p.metodoPago(),
+                p.pagoId(), p.motivo(), p.creadoEn(), p.actualizadoEn(), items.getOrDefault(p.id(), List.of()))).toList();
     }
 
-    public List<Pedido> pedidosDeNodo(int nodoId) {
-        return jdbc.query(BASE + "WHERE p.nodo_responsable = ? ORDER BY p.creado_en", pedidosMapper, nodoId);
+    private static Pedido pedido(ResultSet fila) throws SQLException {
+        return new Pedido(fila.getObject("id", UUID.class), EstadoPedido.valueOf(fila.getString("estado")),
+                fila.getInt("nodo_responsable"), fila.getBigDecimal("total"), fila.getString("metodo_pago"),
+                fila.getObject("pago_id", UUID.class), fila.getString("motivo"),
+                fila.getObject("creado_en", OffsetDateTime.class).toInstant(),
+                fila.getObject("actualizado_en", OffsetDateTime.class).toInstant(), List.of());
+    }
+
+    private static OffsetDateTime ahora() {
+        return Instant.now().atOffset(ZoneOffset.UTC);
     }
 }

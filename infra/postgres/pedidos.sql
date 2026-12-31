@@ -1,31 +1,30 @@
--- E3: tablas pedidos, pedido_items y pagos (seccion 8.4 de la constitucion).
--- PostgreSQL ejecuta este archivo solo la primera vez que arranca.
--- Si lo cambias: docker compose down -v && docker compose up -d --build   (borra los datos de las bases)
+-- Tablas de Pedidos, que comparten los cuatro nodos. PostgreSQL ejecuta este archivo solo la primera
+-- vez que arranca. Si lo cambias:
+-- docker compose down -v && docker compose up -d --build   (borra los datos de las bases)
 
-CREATE TABLE IF NOT EXISTS pedidos (
-    id UUID PRIMARY KEY,
-    clave_idempotencia VARCHAR(255) UNIQUE NOT NULL,
-    estado VARCHAR(40) NOT NULL DEFAULT 'RECIBIDO',
-    nodo_responsable INTEGER NOT NULL,
-    total NUMERIC(12,2) NOT NULL DEFAULT 0.00,
-    metodo_pago VARCHAR(40),
-    pago_id UUID,
-    motivo VARCHAR(255),
-    creado_en TIMESTAMP NOT NULL DEFAULT NOW(),
-    actualizado_en TIMESTAMP NOT NULL DEFAULT NOW()
+CREATE TABLE pedidos (
+    id                 uuid PRIMARY KEY,
+    -- Respaldo de Redis: la misma compra nunca crea dos pedidos
+    clave_idempotencia text NOT NULL UNIQUE,
+    estado             text NOT NULL CHECK (estado IN ('RECIBIDO', 'STOCK_RESERVADO', 'PAGO_AUTORIZADO',
+                                                       'VALIDADO', 'CONFIRMADO', 'COMPENSANDO', 'RECHAZADO')),
+    nodo_responsable   integer NOT NULL,
+    -- 0 hasta que se reserva el stock, porque el precio lo dice Inventario
+    total              numeric(12, 2) NOT NULL DEFAULT 0,
+    metodo_pago        text NOT NULL,
+    pago_id            uuid,
+    motivo             text,
+    creado_en          timestamptz NOT NULL,
+    actualizado_en     timestamptz NOT NULL
 );
+-- El coordinador busca cada 2 s los que quedaron a medias
+CREATE INDEX pedidos_pendientes ON pedidos (nodo_responsable) WHERE estado NOT IN ('CONFIRMADO', 'RECHAZADO');
+CREATE INDEX pedidos_recientes ON pedidos (creado_en DESC);
 
-CREATE TABLE IF NOT EXISTS pedido_items (
-    pedido_id UUID NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
-    producto_id BIGINT NOT NULL,
-    cantidad INTEGER NOT NULL,
-    precio_unitario NUMERIC(12,2) NOT NULL,
+CREATE TABLE pedido_items (
+    pedido_id       uuid NOT NULL REFERENCES pedidos (id),
+    producto_id     bigint NOT NULL,
+    cantidad        integer NOT NULL CHECK (cantidad > 0),
+    precio_unitario numeric(12, 2) NOT NULL DEFAULT 0,
     PRIMARY KEY (pedido_id, producto_id)
-);
-
-CREATE TABLE IF NOT EXISTS pagos (
-    id UUID PRIMARY KEY,
-    pedido_id UUID UNIQUE NOT NULL REFERENCES pedidos(id) ON DELETE CASCADE,
-    monto NUMERIC(12,2) NOT NULL,
-    estado VARCHAR(40) NOT NULL DEFAULT 'PENDIENTE'
 );

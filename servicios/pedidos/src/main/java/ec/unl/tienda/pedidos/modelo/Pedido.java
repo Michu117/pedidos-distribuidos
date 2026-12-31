@@ -5,21 +5,10 @@ import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
 
-/**
- * Representa un pedido y sus items (seccion 8.4 de la constitucion).
- */
-public record Pedido(
-    UUID id,
-    String claveIdempotencia,
-    EstadoPedido estado,
-    int nodoResponsable,
-    BigDecimal total,
-    String metodoPago,
-    UUID pagoId,
-    String motivo,
-    Instant creadoEn,
-    Instant actualizadoEn,
-    List<ItemPedido> items
-) {
-    public record ItemPedido(long productoId, int cantidad, BigDecimal precioUnitario) {}
+/** Un pedido con sus productos. El total y los precios son 0 hasta que se reserva el stock. */
+public record Pedido(UUID id, EstadoPedido estado, int nodoResponsable, BigDecimal total, String metodoPago,
+                     UUID pagoId, String motivo, Instant creadoEn, Instant actualizadoEn, List<Item> items) {
+
+    public record Item(long productoId, int cantidad, BigDecimal precioUnitario) {
+    }
 }
