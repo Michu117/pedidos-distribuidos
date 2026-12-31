@@ -1,5 +1,6 @@
 """Junta los CSV de pruebas/resultados/ en RESUMEN.md: mediana, minimo y maximo de cada metrica."""
 import csv
+import re
 import statistics
 import sys
 from collections import defaultdict
@@ -9,8 +10,8 @@ from comun import COLUMNAS, RESULTADOS
 
 def natural(metrica):
     """M2 antes que M10."""
-    numero = "".join(c for c in metrica if c.isdigit())
-    return (metrica.rstrip("0123456789"), int(numero or 0))
+    letras, numero, resto = re.match(r"(\D*)(\d*)(.*)", metrica).groups()
+    return (letras, int(numero or 0), resto)
 
 
 def cifra(n):

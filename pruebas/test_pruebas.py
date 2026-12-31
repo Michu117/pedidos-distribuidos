@@ -18,6 +18,7 @@ from unittest import mock
 import analisis
 import comun
 import p01_sobreventa, p02_mensajes_permiso, p03_marcas, p04_caida_coordinador, p05_vuelve_coordinador
+import c1_carga, c2_caida_inventario
 import p06_traidor, p07_monto_distinto, p08_compra_repetida, p09_perdida, p10_sin_pc4
 import resumen
 
@@ -93,7 +94,8 @@ class Falso(http.server.BaseHTTPRequestHandler):
         elif ruta == "/api/pedidos":
             self.responder(list(cls.pedidos.values()))
         elif ruta.startswith("/api/pedidos/"):
-            self.responder(cls.pedidos[ruta.rsplit("/", 1)[1]])
+            pedido = cls.pedidos[ruta.rsplit("/", 1)[1]]
+            self.responder({**pedido, "estado": "RECIBIDO"} if "inventario" in cls.caidos else pedido)
         elif ruta == "/api/monitor/nodos":
             coordina = 3 if "pedidos-4" in cls.caidos or cls.mal == "no-vuelve" else 4
             self.responder([{"proceso": p, "estado": "caido" if p in cls.caidos else "vivo", "coordinador": coordina}
@@ -157,6 +159,7 @@ class Falso(http.server.BaseHTTPRequestHandler):
                 if cls.mal != "sin-reembolso":
                     cls.poner("PAGO_REEMBOLSADO", "pagos", "pedidos-1", pedido, {"pagoId": "1"})
         estado = "CONFIRMADO" if hay and correcto and not (cls.mal == "pc4" and cls.caidos) else "RECHAZADO"
+        cls.traza("ESTADO_PEDIDO", "pedidos-4", pedido, estado="RECIBIDO", nodo=4, totalMs=0, retomado=False)
         cls.traza("ESTADO_PEDIDO", "pedidos-3", pedido, estado=estado, nodo=3, totalMs=9, retomado=True)
         cls.pedidos[pedido] = {"id": pedido, "estado": estado}
         return pedido
@@ -170,8 +173,14 @@ class Servidor(http.server.ThreadingHTTPServer):
 def docker_falso(*comando):
     if comando[:2] == ("docker", "kill"):
         Falso.caidos.update(comando[2:])
+        if "pedidos-4" in comando:
+            Falso.poner("LATIDO", "pedidos-4", "pedidos-todos", None, {"coordinador": 4})
+            for n in (1, 2, 3):
+                Falso.traza("COORDINADOR", f"pedidos-{n}", None, coordinador=2 if Falso.mal == "elige-mal" else 3, eleccionMs=1)
     elif comando[:2] == ("docker", "start"):
         Falso.caidos.difference_update(comando[2:])
+    elif comando[:2] == ("docker", "inspect"):
+        return "healthy\n"
     else:
         Falso.modo = next((c.split("=")[1] for c in comando if c.startswith("MUTEX_MODE=")), "ricart")
     return ""
@@ -204,13 +213,20 @@ class ConGatewayFalso(unittest.TestCase):
                              "la prueba debe dejar el sistema como estaba")
 
     def test_pasan_con_un_sistema_correcto(self):
+        metricas = set()
         for prueba in (p01_sobreventa, p02_mensajes_permiso, p03_marcas, p04_caida_coordinador, p05_vuelve_coordinador,
-                       p06_traidor, p07_monto_distinto, p08_compra_repetida, p09_perdida, p10_sin_pc4):
+                       p06_traidor, p07_monto_distinto, p08_compra_repetida, p09_perdida, p10_sin_pc4,
+                       c1_carga, c2_caida_inventario):
             with self.subTest(prueba.__name__):
+                self.tienda.medidas = []
                 self.assertTrue(self.correr(prueba))
+                self.assertEqual([m for m in self.tienda.medidas if not m["ok"]], [])
+                metricas.update(m["metrica"] for m in self.tienda.medidas)
+        self.assertEqual(metricas, {"M3 percentil 95", *(f"M{n}" for n in range(2, 14))})
 
     def test_detectan_el_defecto(self):
         for prueba, mal in ((p01_sobreventa, "sobreventa"), (p01_sobreventa, "dos-dentro"),
+                            (p04_caida_coordinador, "elige-mal"),
                             (p02_mensajes_permiso, "falta-reply"), (p03_marcas, "marca"), (p06_traidor, "desacuerdo"),
                             (p07_monto_distinto, "sin-reembolso"), (p08_compra_repetida, "duplica"),
                             (p09_perdida, "dos-dentro"), (p10_sin_pc4, "pc4")):
@@ -227,6 +243,23 @@ class ConGatewayFalso(unittest.TestCase):
                 contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as salida:
             comun.ejecutar("P2", "x", p02_mensajes_permiso.una_vez)
         self.assertEqual(salida.exception.code, 2)
+
+
+    def test_guarda_la_medicion_aunque_falle(self):
+        Falso.limpiar("duplica")
+        with tempfile.TemporaryDirectory() as carpeta, mock.patch.object(comun, "RESULTADOS", pathlib.Path(carpeta)), \
+                mock.patch.object(comun, "RAIZ", pathlib.Path(carpeta)), \
+                mock.patch.object(sys, "argv", ["p", "--url", self.tienda.url]), \
+                contextlib.redirect_stdout(io.StringIO()), self.assertRaises(SystemExit) as salida:
+            try:
+                comun.ejecutar("P8", "x", p08_compra_repetida.una_vez)
+            finally:
+                grupos = resumen.leer(pathlib.Path(carpeta))
+        self.assertEqual(salida.exception.code, 1)
+        self.assertEqual(grupos["M4", "P8", "una-pc", "pedidos"][0][1]["ok"], "no")
+
+    def test_fechas_de_java(self):
+        self.assertAlmostEqual(comun.segundos("2027-01-02T15:04:05.123456789Z") - comun.segundos("2027-01-02T15:04:04Z"), 1.123457, 5)
 
 
 class Resumen(unittest.TestCase):

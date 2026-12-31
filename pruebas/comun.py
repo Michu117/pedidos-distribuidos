@@ -46,6 +46,12 @@ class Tienda:
     def __init__(self, url, escenario):
         self.url = url.rstrip("/")
         self.escenario = escenario
+        self.medidas = []
+
+    def medir(self, metrica, valor, unidad, esperado="", ok=True, caso=None, repeticion=None):
+        """Anota una medicion de docs/MEDICION.md. Se guarda aunque despues la prueba falle."""
+        self.medidas.append({"prueba": caso, "repeticion": repeticion, "metrica": metrica, "valor": valor,
+                             "unidad": unidad, "esperado": esperado, "ok": bool(ok)})
 
     def pedir(self, metodo, ruta, cuerpo=None, encabezados=None, texto=False):
         datos = None if cuerpo is None else json.dumps(cuerpo).encode()
@@ -129,22 +135,25 @@ class Tienda:
             raise NoDisponible("el Monitor no exporto ningun mensaje")
         return mensajes
 
-    # Caidas de verdad
+    # Caidas de verdad. El Monitor solo sabe si cae un nodo de Pedidos, que es quien manda latidos
     def apagar(self, *procesos):
         if self.escenario == "una-pc":
             docker("kill", *procesos)
         else:
             print(f"  >> Desconecta pc4 o ejecuta ahi: docker kill {' '.join(procesos)}", flush=True)
-        self.esperar_nodos(lambda n: all(n[p]["estado"] == "caido" for p in procesos),
-                           f"{', '.join(procesos)} no aparece caido", 180)
+        de_pedidos = [p for p in procesos if p in PEDIDOS]
+        self.esperar_nodos(lambda n: all(n[p]["estado"] == "caido" for p in de_pedidos),
+                           f"{', '.join(de_pedidos)} no aparece caido", 180)
 
     def encender(self, *procesos):
         if self.escenario == "una-pc":
             docker("start", *procesos)
+            esperar_sanos(*procesos)
         else:
             print(f"  >> Conecta pc4 o ejecuta ahi: docker start {' '.join(procesos)}", flush=True)
-        self.esperar_nodos(lambda n: all(n[p]["estado"] == "vivo" for p in procesos),
-                           f"{', '.join(procesos)} no vuelve", 240)
+        de_pedidos = [p for p in procesos if p in PEDIDOS]
+        self.esperar_nodos(lambda n: all(n[p]["estado"] == "vivo" for p in de_pedidos),
+                           f"{', '.join(de_pedidos)} no vuelve", 240)
 
     def esperar_coordinador(self, numero, limite=40):
         """Todos los nodos de Pedidos vivos reconocen al mismo coordinador."""
@@ -159,8 +168,10 @@ class Tienda:
             prefijo = [] if mutex is None else ["env", f"MUTEX_MODE={mutex}"]
             correr(*prefijo, "docker", "compose", "up", "-d", "--no-deps", "--wait", *PEDIDOS)
         elif mutex is not None:
-            input(f"  >> Pon MUTEX_MODE={mutex} en .env.distribuido de las 4 PCs, ejecuta levantar.sh en cada una y pulsa Enter")
+            input(f"  >> En las 4 PCs: MUTEX_MODE={mutex} deploy/levantar.sh {self.escenario} up -d --no-build   "
+                  "Cuando terminen, pulsa Enter")
         if mutex is not None:
+            time.sleep(5)  # los 4 s de ingreso: antes, el Monitor aun recuerda al coordinador anterior
             self.esperar_coordinador(4, 60)
 
 
@@ -175,8 +186,22 @@ def docker(*argumentos):
     return correr("docker", *argumentos)
 
 
+def esperar_sanos(*contenedores, limite=90):
+    fin = time.monotonic() + limite
+    while set(docker("inspect", "-f", "{{.State.Health.Status}}", *contenedores).split()) != {"healthy"}:
+        exigir(time.monotonic() < fin, f"{', '.join(contenedores)} no arranca en {limite} s")
+        time.sleep(0.5)
+
+
 def ahora():
     return datetime.datetime.now(datetime.timezone.utc).isoformat(timespec="milliseconds").replace("+00:00", "Z")
+
+
+def segundos(fecha):
+    """Una fechaHora o recibidoEn en segundos. Java escribe hasta 9 decimales y Python lee 6."""
+    entero, _, decimales = fecha.rstrip("Z").partition(".")
+    instante = datetime.datetime.fromisoformat(entero).replace(tzinfo=datetime.timezone.utc)
+    return instante.timestamp() + float(f"0.{decimales or 0}")
 
 
 def leer_csv(archivo):
@@ -235,30 +260,37 @@ def guardar(nombre, escenario, filas):
     print(f"Guardado en {ruta.relative_to(RAIZ)}")
 
 
-def ejecutar(prueba, descripcion, una_vez):
-    """Corre una de las diez pruebas. una_vez(tienda) devuelve un texto o lanza Falla.
+def ejecutar(prueba, descripcion, una_vez, juntas=False):
+    """Corre una prueba. una_vez(tienda) devuelve un texto o lanza Falla.
 
-    Sale con 0 si paso, 1 si fallo y 2 si no se pudo hacer. En este ultimo caso no guarda nada.
+    Con juntas=True se llama una sola vez, con el numero de repeticiones, y ella las reparte.
+    Sale con 0 si paso, 1 si fallo y 2 si no se pudo hacer. Una repeticion que no se pudo hacer no se
+    guarda; las anteriores, si.
     """
     a = argumentos(f"{prueba}: {descripcion}").parse_args()
     print(f"{prueba}: {descripcion} ({a.escenario})")
-    filas = []
+    filas, imposible = [], False
     try:
         tienda = Tienda(a.url or direccion(a.escenario), a.escenario)
-        for i in range(1, a.repeticiones + 1):
+        for i in range(1, 2 if juntas else a.repeticiones + 1):
+            tienda.medidas = []
             try:
-                print(f"  {i}. bien: {una_vez(tienda)}", flush=True)
+                texto = una_vez(tienda, a.repeticiones) if juntas else una_vez(tienda)
+                print(f"  {i}. bien: {texto}", flush=True)
                 paso = True
             except Falla as e:
                 print(f"  {i}. mal: {e}", flush=True)
                 paso = False
             filas.append({"prueba": prueba, "repeticion": i, "metrica": "resultado", "valor": int(paso),
                           "unidad": "paso", "esperado": 1, "ok": paso})
+            filas += [{**m, "prueba": m["prueba"] or prueba, "repeticion": m["repeticion"] or i} for m in tienda.medidas]
     except NoDisponible as e:
         print(f"NO SE PUDO PROBAR: {e}")
-        sys.exit(2)
-    if not a.sin_guardar:
+        imposible = True
+    if filas and not a.sin_guardar:
         guardar(prueba.lower(), a.escenario, filas)
-    bien = sum(f["ok"] for f in filas)
-    print(f"{'OK' if bien == len(filas) else 'FALLA'}: {bien} de {len(filas)}")
-    sys.exit(0 if bien == len(filas) else 1)
+    if imposible:
+        sys.exit(2)
+    resultados = [f["ok"] for f in filas if f["metrica"] == "resultado"]
+    print(f"{'OK' if all(resultados) else 'FALLA'}: {sum(resultados)} de {len(resultados)}")
+    sys.exit(0 if all(resultados) else 1)

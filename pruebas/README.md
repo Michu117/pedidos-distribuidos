@@ -3,7 +3,8 @@
 Python 3.9 o superior, sin instalar nada. En 4 PCs se ejecutan desde **pc1**.
 
 ```bash
-python3 pruebas/todas.py                          # M1 y las diez pruebas, una vez
+python3 pruebas/todas.py                          # M1, las diez pruebas, C1 y C2, una vez
+python3 pruebas/todas.py --repeticiones 10        # lo mismo para el informe: tarda bastante
 python3 pruebas/p06_traidor.py --repeticiones 10
 python3 pruebas/m14_m17_consenso.py --escenario router
 python3 pruebas/resumen.py                        # junta los CSV en resultados/RESUMEN.md
@@ -18,20 +19,23 @@ Cada prueba termina con:
 |---|---|---|
 | `OK` | 0 | Se probó y dio lo esperado |
 | `FALLA` | 1 | Se probó y no dio lo esperado. También se guarda |
-| `NO SE PUDO PROBAR` | 2 | Falta una parte del sistema. No se guarda nada |
+| `NO SE PUDO PROBAR` | 2 | Falta una parte del sistema. Se guardan solo las repeticiones anteriores |
 
 | Script | Qué comprueba | Necesita |
 |---|---|---|
-| `p01_sobreventa.py` | 20 compras de la última unidad, con `ninguno` y con `ricart` | En una PC cambia el modo solo; en cuatro, lo pide |
-| `p02_mensajes_permiso.py` | 6 mensajes por permiso | `MUTEX_MODE=ricart` |
-| `p03_marcas.py` | Marcas de Lamport de cada respuesta | |
-| `p04_caida_coordinador.py` | `pedidos-3` coordina y termina lo que quedó a medias | `MUTEX_MODE=ricart` |
-| `p05_vuelve_coordinador.py` | `pedidos-4` vuelve a coordinar | |
+| `p01_sobreventa.py` | 20 compras de la última unidad, con `ninguno` y con `ricart`. M7 y M8 | En una PC cambia el modo solo; en cuatro, lo pide |
+| `p02_mensajes_permiso.py` | 6 mensajes por permiso. M9 y M10 | `MUTEX_MODE=ricart` |
+| `p03_marcas.py` | Marcas de Lamport de cada respuesta. M6 | |
+| `p04_caida_coordinador.py` | `pedidos-3` coordina y termina lo que quedó a medias. M11, M12 y M13 | `MUTEX_MODE=ricart` |
+| `p05_vuelve_coordinador.py` | `pedidos-4` vuelve a coordinar. M12 | |
 | `p06_traidor.py` | Cada validador como traidor | |
 | `p07_monto_distinto.py` | Cobro distinto: rechazo, reembolso y stock devuelto | |
-| `p08_compra_repetida.py` | La misma compra dos veces crea un pedido | |
-| `p09_perdida.py` | 20 % de pérdida entre nodos de Pedidos | `MUTEX_MODE=ricart` |
+| `p08_compra_repetida.py` | 20 compras enviadas dos veces crean 20 pedidos. M4 | |
+| `p09_perdida.py` | 20 % de pérdida entre nodos de Pedidos. M10 | `MUTEX_MODE=ricart` |
 | `p10_sin_pc4.py` | La tienda vende sin pc4 | |
+| `c1_carga.py` | 100 pedidos con 1, 5 y 20 clientes. M2 y M3 | |
+| `c2_caida_inventario.py` | Inventario apagado 10 s con pedidos en curso. M5 | En cuatro, se apaga a mano en pc2 |
+| `m6_orden.py archivo.csv` | M6 sobre un CSV descargado del Monitor | |
 | `m01_contenedores.py` | M1 | |
 | `m14_m17_consenso.py` | M14 a M17: 40 casos con traidor y 10 sin traidor | |
 
