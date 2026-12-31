@@ -13,6 +13,15 @@ Tomadas el 31 de diciembre de 2026 con el sistema completo en una sola PC.
 
 La figura 6 (`revisar_red.sh`) se toma en las cuatro PCs.
 
+## Inicio de sesión
+
+Tomadas el 31 de diciembre de 2026 con el sistema en marcha y una cuenta de prueba.
+
+| Captura | Qué muestra |
+|---|---|
+| `acceso-crear-cuenta.png` | Página para crear una cuenta |
+| `mis-pedidos-cliente.png` | Un cliente ve solo sus pedidos |
+
 ## Capturas de E4 (Validación, Pagos, despliegue y pruebas)
 
 Tomadas el 30 de diciembre de 2026 en la rama `fabricio-dev`, antes de unir las ramas. No son mediciones: los números del informe salen de `pruebas/resultados/`.
@@ -28,5 +37,5 @@ Tomadas el 30 de diciembre de 2026 en la rama `fabricio-dev`, antes de unir las 
 | `terminal-pagos-tabla.png` | Tabla real de Pagos tras compras con los tres métodos: 20.00, rechazada y 1,00 de menos |
 | `terminal-pruebas-java.png` | Pruebas de Validación y Pagos, todas activas |
 | `terminal-pruebas-scripts.png` | Pruebas de los scripts, con un gateway falso |
-| `terminal-m1-contenedores.png` | 17 contenedores sanos en una PC |
+| `terminal-m1-contenedores.png` | 17 contenedores sanos en una PC, antes de agregar Usuarios y su base |
 | `terminal-revisar-red-una-maquina.png` | Las cuatro partes del despliegue **en una sola máquina**, con una IP para cada una. Falta repetirla en 4 PCs |
