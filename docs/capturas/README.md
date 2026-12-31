@@ -1,4 +1,28 @@
-# Capturas de E4 (Validación, Pagos, despliegue y pruebas)
+# Capturas
+
+## Figuras del informe
+
+Tomadas el 31 de diciembre de 2026 con el sistema completo en una sola PC.
+
+| Captura | Figura | Qué muestra |
+|---|---|---|
+| `fig-2-compra-por-lamport.png` | 2 | Mensajes de una compra, ordenados por las marcas de Lamport |
+| `fig-3-tienda-sin-y-con-ricart.png` | 3 | Veinte compras de la última unidad: a la izquierda sin exclusión mutua, a la derecha con Ricart-Agrawala |
+| `fig-4-caida-de-pedidos-4.png` | 4 | Antes y después de apagar `pedidos-4`. Los pedidos `efae260b` y `4c63f681` estaban a medias en ese nodo y los terminó `pedidos-3` |
+| `fig-5-validador-traidor.png` | 5 | Votos con `validacion-4` como traidor |
+
+La figura 6 (`revisar_red.sh`) se toma en las cuatro PCs.
+
+## Inicio de sesión
+
+Tomadas el 31 de diciembre de 2026 con el sistema en marcha y una cuenta de prueba.
+
+| Captura | Qué muestra |
+|---|---|
+| `acceso-crear-cuenta.png` | Página para crear una cuenta |
+| `mis-pedidos-cliente.png` | Un cliente ve solo sus pedidos |
+
+## Capturas de E4 (Validación, Pagos, despliegue y pruebas)
 
 Tomadas el 30 de diciembre de 2026 en la rama `fabricio-dev`, antes de unir las ramas. No son mediciones: los números del informe salen de `pruebas/resultados/`.
 
@@ -13,5 +37,5 @@ Tomadas el 30 de diciembre de 2026 en la rama `fabricio-dev`, antes de unir las 
 | `terminal-pagos-tabla.png` | Tabla real de Pagos tras compras con los tres métodos: 20.00, rechazada y 1,00 de menos |
 | `terminal-pruebas-java.png` | Pruebas de Validación y Pagos, todas activas |
 | `terminal-pruebas-scripts.png` | Pruebas de los scripts, con un gateway falso |
-| `terminal-m1-contenedores.png` | 17 contenedores sanos en una PC |
+| `terminal-m1-contenedores.png` | 17 contenedores sanos en una PC, antes de agregar Usuarios y su base |
 | `terminal-revisar-red-una-maquina.png` | Las cuatro partes del despliegue **en una sola máquina**, con una IP para cada una. Falta repetirla en 4 PCs |

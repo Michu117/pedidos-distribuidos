@@ -9,6 +9,16 @@ import ejemplo from "./datos-ejemplo.json";
 
 export const DATOS_EJEMPLO = import.meta.env.VITE_DATOS_EJEMPLO === "true";
 
+let avisarSinSesion = () => {};
+
+/** Registra qué hacer si un servicio responde que la sesión venció. Devuelve cómo quitarlo. */
+export function alPerderSesion(accion) {
+  avisarSinSesion = accion;
+  return () => {
+    avisarSinSesion = () => {};
+  };
+}
+
 export const get = (ruta) => pedir("GET", ruta);
 export const post = (ruta, cuerpo, encabezados) => pedir("POST", ruta, cuerpo, encabezados);
 
@@ -37,6 +47,7 @@ async function pedir(metodo, ruta, cuerpo, encabezados = {}) {
   }
   const datos = await respuesta.json().catch(() => null);
   if (!respuesta.ok) {
+    if (datos?.error === "SIN_SESION") avisarSinSesion();
     throw error(respuesta.status, datos?.error ?? "ERROR", datos?.mensaje ?? `Error ${respuesta.status}`);
   }
   return datos;
@@ -83,6 +94,7 @@ function crearPedido({ items, metodo }) {
   const ahora = new Date().toISOString();
   const pedido = {
     id: nuevaClave(),
+    usuario: "ejemplo",
     estado: "CONFIRMADO",
     nodoResponsable: 1,
     total: conPrecio.reduce((suma, i) => suma + i.cantidad * i.precioUnitario, 0),

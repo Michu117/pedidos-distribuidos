@@ -7,6 +7,7 @@ import jakarta.servlet.http.HttpServletResponse;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
+import org.springframework.core.annotation.Order;
 import org.springframework.http.MediaType;
 import org.springframework.web.filter.OncePerRequestFilter;
 
@@ -14,6 +15,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
  * Solo acepta peticiones con el X-Internal-Token que agrega el gateway. Cubre la API y la apertura
  * del WebSocket. /health queda libre para revisar la red.
  */
+@Order(1)
 public class FiltroTokenInterno extends OncePerRequestFilter {
 
     public static final String ENCABEZADO = "X-Internal-Token";

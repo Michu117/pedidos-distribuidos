@@ -9,7 +9,12 @@ spring:
     redis:
       host: ${REDIS_HOST}
       password: ${REDIS_PASS}
+      # Redis solo acelera: si no responde pronto, se sigue con la base
+      connect-timeout: 1s
+      timeout: 1s
 
 tienda:
   cola-nodo: true        # mensajes de los algoritmos y de control
   cola-negocio: true     # comandos y respuestas de la compra
+  rutas:
+    con-sesion: /api/pedidos, /api/pedidos/{id}     # cada cliente ve solo los suyos

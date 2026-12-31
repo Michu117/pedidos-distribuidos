@@ -11,6 +11,7 @@ def una_vez(tienda):
     pares, errores = errores_de_marca(tienda.exportar(desde=desde))
     if not pares:
         raise NoDisponible("no hay respuestas para comparar")
+    tienda.medir("M6", len(errores), "errores", 0, not errores)
     exigir(not errores, f"{len(errores)} de {pares} marcas mal. La primera: {errores[:1]}")
     return f"{pares} respuestas revisadas, 0 errores de orden"
 

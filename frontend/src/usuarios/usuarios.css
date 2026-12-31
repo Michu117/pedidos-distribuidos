@@ -1,0 +1,6 @@
+.acceso { max-width: 380px; margin: 24px auto; padding: 24px; }
+.acceso form { display: grid; gap: 14px; margin-bottom: 16px; }
+.acceso label { display: grid; gap: 4px; font-size: 0.9rem; }
+.acceso input { min-height: 42px; padding: 8px 10px; border: 1px solid var(--borde); border-radius: 6px; font: inherit; color: inherit; background: var(--papel); }
+.acceso .aviso, .acceso .suave { margin: 0; }
+.enlace { padding: 4px 0; border: 0; font: inherit; color: var(--acento); text-decoration: underline; background: none; cursor: pointer; }

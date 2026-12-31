@@ -30,6 +30,7 @@ import org.testcontainers.utility.MountableFile;
 /** Pagos con un PostgreSQL real y la tabla de infra/postgres/pagos.sql. Se omite sin Docker. */
 @Testcontainers(disabledWithoutDocker = true)
 @SpringBootTest(properties = {"PROCESO=pagos", "INTERNAL_TOKEN=token",
+        "SESION_CLAVE=clave-de-prueba-de-al-menos-32-caracteres",
         "RABBIT_HOST=ninguno", "RABBIT_USER=u", "RABBIT_PASS=p"})
 class ServicioPagosTest {
 

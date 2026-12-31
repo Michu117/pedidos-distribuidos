@@ -1,6 +1,7 @@
 // Mensajes en vivo del monitor por WebSocket (/ws/monitor), con reconexión.
 //
 //   const { mensajes, conectado } = useMonitor();
+//   useMonitor(false) no conecta: el monitor solo acepta administradores.
 //
 // mensajes va en orden de llegada, con los últimos 5 000. Para mostrarlos se ordenan por
 // (lamport, origen). Panel.jsx ya lo llama una vez y pasa los mensajes a sus cinco secciones.
@@ -11,12 +12,12 @@ import ejemplo from "./datos-ejemplo.json";
 const LIMITE = 5000;
 const REINTENTO_MAXIMO_MS = 10000;
 
-export function useMonitor() {
+export function useMonitor(activo = true) {
   const [mensajes, setMensajes] = useState(DATOS_EJEMPLO ? ejemplo.mensajes : []);
   const [conectado, setConectado] = useState(DATOS_EJEMPLO);
 
   useEffect(() => {
-    if (DATOS_EJEMPLO) return undefined;
+    if (DATOS_EJEMPLO || !activo) return undefined;
     let socket;
     let temporizador;
     let intentos = 0;
@@ -47,7 +48,7 @@ export function useMonitor() {
       clearTimeout(temporizador);
       socket?.close();
     };
-  }, []);
+  }, [activo]);
 
   return { mensajes, conectado };
 }

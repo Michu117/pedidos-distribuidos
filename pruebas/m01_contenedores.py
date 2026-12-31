@@ -6,7 +6,7 @@ import sys
 
 from comun import RAIZ, NoDisponible, argumentos, correr, guardar
 
-ESPERADOS = 17  # rabbitmq-init termina solo y no se cuenta
+ESPERADOS = 19  # rabbitmq-init termina solo y no se cuenta
 
 
 def en_una_pc():

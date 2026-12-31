@@ -9,7 +9,9 @@ import ec.unl.tienda.comun.bus.Exchange;
 import ec.unl.tienda.comun.bus.FallosDeRed;
 import ec.unl.tienda.comun.provisional.PiezaSimulada;
 import ec.unl.tienda.comun.web.ControladorSalud;
+import ec.unl.tienda.comun.web.FiltroSesion;
 import ec.unl.tienda.comun.web.FiltroTokenInterno;
+import ec.unl.tienda.comun.web.FirmaSesion;
 import ec.unl.tienda.comun.web.ManejadorErrores;
 import java.util.List;
 import org.slf4j.LoggerFactory;
@@ -37,7 +39,7 @@ import org.springframework.context.annotation.Configuration;
 
 /**
  * Lo que recibe cada servicio con solo depender de comun: el Bus, sus colas, /health, el filtro del
- * token y el formato de los errores.
+ * token, el de la sesion y el formato de los errores.
  */
 @AutoConfiguration(before = RabbitAutoConfiguration.class)
 public class ComunAutoConfiguration {
@@ -53,6 +55,17 @@ public class ComunAutoConfiguration {
     @Bean
     public FiltroTokenInterno filtroTokenInterno(@Value("${INTERNAL_TOKEN}") String token) {
         return new FiltroTokenInterno(token);
+    }
+
+    @Bean
+    public FirmaSesion firmaSesion(@Value("${SESION_CLAVE}") String clave) {
+        return new FirmaSesion(clave);
+    }
+
+    @Bean
+    public FiltroSesion filtroSesion(FirmaSesion firma, @Value("${tienda.rutas.libres:}") String[] libres,
+                                     @Value("${tienda.rutas.con-sesion:}") String[] conSesion) {
+        return new FiltroSesion(firma, libres, conSesion);
     }
 
     @Bean
