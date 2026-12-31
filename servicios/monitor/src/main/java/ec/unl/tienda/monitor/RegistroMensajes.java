@@ -10,7 +10,7 @@ import java.util.List;
 @Component
 public class RegistroMensajes {
 
-    public static final int LIMITE = 5000;
+    public static final int LIMITE = 50_000;
 
     private final Deque<MensajeObservado> mensajes =
         new ArrayDeque<>(LIMITE);

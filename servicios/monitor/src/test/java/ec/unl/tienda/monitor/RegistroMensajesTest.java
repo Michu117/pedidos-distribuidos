@@ -63,12 +63,12 @@ class RegistroMensajesTest {
     }
 
     @Test
-    void conservaSoloLosUltimosCincoMil() {
-        for (int i = 1; i <= 5001; i++) {
+    void alLlenarseBorraElMasAntiguo() {
+        for (int i = 1; i <= RegistroMensajes.LIMITE + 1; i++) {
             registro.registrar(mensaje(i, "p1"));
         }
 
-        assertThat(registro.cantidad()).isEqualTo(5000);
+        assertThat(registro.cantidad()).isEqualTo(RegistroMensajes.LIMITE);
 
         var mensajes = registro.listar();
 
@@ -76,7 +76,7 @@ class RegistroMensajesTest {
             .isEqualTo(2);
 
         assertThat(mensajes.getLast().lamport())
-            .isEqualTo(5001);
+            .isEqualTo(RegistroMensajes.LIMITE + 1);
     }
 
     @Test
@@ -171,7 +171,7 @@ class RegistroMensajesTest {
                 tarea.get(10, TimeUnit.SECONDS);
             }
 
-            assertThat(registro.cantidad()).isEqualTo(5000);
+            assertThat(registro.cantidad()).isEqualTo(10_000);
 
             assertThat(registro.listar())
                 .extracting(MensajeObservado::id)

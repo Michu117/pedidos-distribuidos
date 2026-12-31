@@ -28,7 +28,7 @@ x-pedidos: &pedidos
 x-pedidos-env: &pedidos-env
   <<: [*rabbit, *redis]
   NODOS_PEDIDOS: "1,2,3,4"
-  MUTEX_MODE: ${MUTEX_MODE:-ninguno}
+  MUTEX_MODE: ${MUTEX_MODE:-ricart}
   DB_URL: jdbc:postgresql://pedidos-db:5432/pedidos
   DB_USER: ${PEDIDOS_DB_USER:?Falta PEDIDOS_DB_USER en .env (ver .env.example)}
   DB_PASS: ${PEDIDOS_DB_PASS:?Falta PEDIDOS_DB_PASS en .env (ver .env.example)}
@@ -208,7 +208,7 @@ services:
     build:
       context: .
       dockerfile: gateway/Dockerfile
-      args: { VITE_DATOS_EJEMPLO: "${VITE_DATOS_EJEMPLO:-true}" }
+      args: { VITE_DATOS_EJEMPLO: "${VITE_DATOS_EJEMPLO:-false}" }
     restart: unless-stopped
     environment:
       PEDIDOS_1: pedidos-1:8080
