@@ -2,6 +2,8 @@
 
 Da M11 (segundos sin coordinador), M12 (coordinador correcto) y M13 (pedidos recuperados).
 """
+import time
+
 from comun import FINALES, NoDisponible, ahora, ejecutar, exigir, segundos, trazas
 
 CAIDO, VIVOS = "pedidos-4", {"pedidos-1", "pedidos-2", "pedidos-3"}
@@ -27,6 +29,7 @@ def una_vez(tienda):
     try:
         # Con ricart, sus mensajes lentos dejan los pedidos de pedidos-4 esperando el permiso
         tienda.red([CAIDO], retraso_ms=2000)
+        time.sleep(1)  # que haya al menos un latido suyo desde el principio de la medicion
         pedidos = tienda.comprar_a_la_vez(20, producto)
         tienda.apagar(CAIDO)
         tienda.esperar_coordinador(3)

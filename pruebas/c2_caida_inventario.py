@@ -38,7 +38,14 @@ def una_vez(tienda):
     exigir(terminados == len(en_curso), f"terminaron {terminados} de {len(en_curso)} pedidos en curso")
     todos = tienda.esperar_final(pedidos, 60)
     confirmados = sum(p["estado"] == "CONFIRMADO" for p in todos.values())
-    quedan = tienda.disponible(producto)
+    for _ in range(20):  # el gateway tarda hasta 5 s en volver a encontrar a Inventario
+        try:
+            quedan = tienda.disponible(producto)
+            break
+        except NoDisponible:
+            time.sleep(1)
+    else:
+        raise NoDisponible("Inventario volvio, pero el gateway no llega a el")
     exigir(quedan == 100 - confirmados, f"hay {confirmados} confirmados y quedan {quedan} de 100 unidades")
     return f"{terminados} de {len(en_curso)} en curso terminaron; {confirmados} de 20 confirmados y el stock cuadra"
 
