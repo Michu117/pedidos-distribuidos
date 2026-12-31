@@ -1,6 +1,8 @@
 package ec.unl.tienda.pedidos.procesador;
 
 import ec.unl.tienda.comun.Bus;
+import ec.unl.tienda.comun.DetectorCaidas;
+import ec.unl.tienda.comun.Eleccion;
 import ec.unl.tienda.comun.ExclusionMutua;
 import ec.unl.tienda.comun.Mensaje;
 import ec.unl.tienda.comun.Tipos;
@@ -13,24 +15,30 @@ import java.time.Instant;
 import java.time.Duration;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.TimeoutException;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 
 /**
- * E3: procesa un pedido por los estados de la constitucion (seccion 8.1).
+ * E3: procesa un pedido por los estados de la constitucion (seccion 8.1) y recupera pedidos de
+ * nodos caidos (seccion 7.3).
  *
  * <p>RECIBIDO -> STOCK_RESERVADO -> PAGO_AUTORIZADO -> VALIDADO -> CONFIRMADO.
  * Cualquier fallo lleva a COMPENSANDO -> RECHAZADO. El estado se guarda antes de enviar el siguiente
  * comando. Cada pedido corre en su propio hilo virtual.
  *
- * <p>Isaac: esta es la primera versión base del procesador. Revisala, ajustala y hazla tuya.
- * Los nombres de mensajes, campos y rutas son exactamente los de la constitucion seccion 5 y 8.
+ * <p>Isaac: esta es la primera versión base del procesador y la recuperacion. Revisala, ajustala
+ * y hazla tuya. Los nombres de mensajes, campos y rutas son exactamente los de la constitucion
+ * seccion 5, 7 y 8.
  */
 @Service
 public class ProcesadorCompra {
@@ -44,15 +52,30 @@ public class ProcesadorCompra {
     private final int yo;
     private final Map<String, CompletableFuture<Mensaje>> respuestasPendientes = new ConcurrentHashMap<>();
 
+    /** Para recuperacion: solo el coordinador toma pedidos de nodos caidos. */
+    private final Eleccion eleccion;
+    private final DetectorCaidas detector;
+    private final List<Integer> todosLosNodos;
+    private final ScheduledExecutorService recuperacionTimer;
+
     public ProcesadorCompra(Bus bus, ExclusionMutua exclusion, PedidoRepositorio repositorio,
-                            @Value("${NODO_ID}") int yo) {
+                            Eleccion eleccion, DetectorCaidas detector,
+                            @Value("${NODO_ID}") int yo,
+                            @Value("${NODOS_PEDIDOS}") List<Integer> todosLosNodos) {
         this.bus = bus;
         this.exclusion = exclusion;
         this.repositorio = repositorio;
+        this.eleccion = eleccion;
+        this.detector = detector;
         this.yo = yo;
+        this.todosLosNodos = todosLosNodos;
+        this.recuperacionTimer = Executors.newSingleThreadScheduledExecutor(r -> {
+            Thread t = new Thread(r, "recuperacion-" + yo);
+            t.setDaemon(true);
+            return t;
+        });
 
-        // Registrar listeners para todas las respuestas de negocio. Las acciones terminan rapido:
-        // solo completan el futuro que el hilo virtual del pedido esta esperando.
+        // Listeners para respuestas de negocio
         List<String> tiposRespuesta = List.of(
             Tipos.INVENTARIO_STOCK, Tipos.INVENTARIO_RESERVADO, Tipos.INVENTARIO_LIBERADO,
             Tipos.INVENTARIO_CONFIRMADO, Tipos.PAGO_AUTORIZADO, Tipos.PAGO_RECHAZADO,
@@ -70,19 +93,25 @@ public class ProcesadorCompra {
                 }
             });
         }
+
+        // Al caer un nodo, si soy coordinador, tomo sus pedidos enseguida
+        detector.alCaer((nodoCaido) -> {
+            if (eleccion.soyCoordinador()) {
+                recuperarPedidosDeNodo(nodoCaido);
+            }
+        });
+
+        // Timer cada 2 s: si soy coordinador, reviso nodos caidos y tomo sus pedidos
+        recuperacionTimer.scheduleAtFixedRate(this::recuperarSiSoyCoordinador, 2, 2, TimeUnit.SECONDS);
     }
 
-    /** Inicia el procesamiento de un pedido en su propio hilo virtual. */
+    /** Inicia el procesamiento de un pedido nuevo en su propio hilo virtual. */
     public void procesar(Pedido pedido) {
         Thread.ofVirtual().name("pedido-" + pedido.id()).start(() -> {
             try {
-                avanzar(pedido);
+                avanzar(pedido, false);
             } catch (Exception e) {
-                try {
-                    compensar(pedido);
-                } catch (Exception ex) {
-                    // Errores de compensacion no detienen el rechazo del pedido
-                }
+                try { compensar(pedido); } catch (Exception ex) { /* ignorar */ }
                 repositorio.actualizarEstado(pedido.id(), EstadoPedido.RECHAZADO,
                     pedido.metodoPago(), null, e.getMessage(), null);
                 traza(pedido, EstadoPedido.RECHAZADO, false);
@@ -90,72 +119,171 @@ public class ProcesadorCompra {
         });
     }
 
-    /** Avance del pedido por todos los estados hasta CONFIRMADO o RECHAZADO. */
-    private void avanzar(Pedido pedido) throws Exception {
-        // RECIBIDO ya fue guardado por el controlador; solo publicamos la traza
-        traza(pedido, EstadoPedido.RECIBIDO, false);
-
-        // Reservar stock por producto, en orden de id (seccion 8.2)
-        List<Pedido.ItemPedido> items = pedido.items().stream()
-            .sorted((a, b) -> Long.compare(a.productoId(), b.productoId()))
-            .toList();
-
-        for (Pedido.ItemPedido item : items) {
-            String recurso = "producto:" + item.productoId();
-            exclusion.entrar(recurso, Duration.ofSeconds(10));
+    /** Reanuda un pedido retomado de un nodo caido, en su propio hilo virtual. */
+    public void reanudar(Pedido pedido) {
+        Thread.ofVirtual().name("pedido-retomado-" + pedido.id()).start(() -> {
             try {
-                consultarStock(pedido.id(), item);
-                reservarStock(pedido.id(), item);
-            } finally {
-                exclusion.salir(recurso);
+                avanzar(pedido, true);
+            } catch (Exception e) {
+                try { compensar(pedido); } catch (Exception ex) { /* ignorar */ }
+                repositorio.actualizarEstado(pedido.id(), EstadoPedido.RECHAZADO,
+                    pedido.metodoPago(), null, e.getMessage(), null);
+                traza(pedido, EstadoPedido.RECHAZADO, true);
             }
+        });
+    }
+
+    /** Avance del pedido desde su estado actual hasta CONFIRMADO o RECHAZADO. */
+    private void avanzar(Pedido pedido, boolean retomado) throws Exception {
+        EstadoPedido estado = pedido.estado();
+
+        if (estado == EstadoPedido.RECIBIDO) {
+            traza(pedido, EstadoPedido.RECIBIDO, retomado);
+            // Reservar stock por producto, en orden de id (seccion 8.2)
+            List<Pedido.ItemPedido> items = pedido.items().stream()
+                .sorted((a, b) -> Long.compare(a.productoId(), b.productoId()))
+                .toList();
+
+            for (Pedido.ItemPedido item : items) {
+                String recurso = "producto:" + item.productoId();
+                exclusion.entrar(recurso, Duration.ofSeconds(10));
+                try {
+                    consultarStock(pedido.id(), item);
+                    reservarStock(pedido.id(), item);
+                } finally {
+                    exclusion.salir(recurso);
+                }
+            }
+
+            actualizarEstado(pedido, EstadoPedido.STOCK_RESERVADO, retomado);
+            estado = EstadoPedido.STOCK_RESERVADO;
         }
 
-        actualizarEstado(pedido, EstadoPedido.STOCK_RESERVADO);
+        if (estado == EstadoPedido.STOCK_RESERVADO) {
+            // Pago
+            BigDecimal total = pedido.items().stream()
+                .map(i -> i.precioUnitario().multiply(BigDecimal.valueOf(i.cantidad())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
 
-        // Pago
-        BigDecimal total = items.stream()
-            .map(i -> i.precioUnitario().multiply(BigDecimal.valueOf(i.cantidad())))
-            .reduce(BigDecimal.ZERO, BigDecimal::add);
+            Mensaje pago = enviarYEsperar(pedido.id(), "pagos", Tipos.PAGO_AUTORIZAR,
+                pedido.id().toString(),
+                Map.of("monto", total, "metodo", pedido.metodoPago()),
+                Tipos.PAGO_AUTORIZADO, Tipos.PAGO_RECHAZADO);
 
-        Mensaje pago = enviarYEsperar(pedido.id(), "pagos", Tipos.PAGO_AUTORIZAR, pedido.id().toString(),
-            Map.of("monto", total, "metodo", pedido.metodoPago()),
-            Tipos.PAGO_AUTORIZADO, Tipos.PAGO_RECHAZADO);
+            if (Tipos.PAGO_RECHAZADO.equals(pago.tipo())) {
+                throw new RechazoException("pago rechazado: " + pago.datos().path("motivo").asText());
+            }
 
-        if (Tipos.PAGO_RECHAZADO.equals(pago.tipo())) {
-            throw new RechazoException("pago rechazado: " + pago.datos().path("motivo").asText());
+            UUID pagoId = null;
+            String pagoIdTexto = pago.datos().path("pagoId").asText();
+            if (!pagoIdTexto.isEmpty()) {
+                pagoId = UUID.fromString(pagoIdTexto);
+            }
+
+            actualizarEstado(pedido, EstadoPedido.PAGO_AUTORIZADO, pagoId, null, total, retomado);
+            estado = EstadoPedido.PAGO_AUTORIZADO;
         }
 
-        UUID pagoId = null;
-        String pagoIdTexto = pago.datos().path("pagoId").asText();
-        if (!pagoIdTexto.isEmpty()) {
-            pagoId = UUID.fromString(pagoIdTexto);
+        if (estado == EstadoPedido.PAGO_AUTORIZADO) {
+            // Validacion: pedir decision a los 4 validadores (seccion 7.4)
+            BigDecimal total = pedido.items().stream()
+                .map(i -> i.precioUnitario().multiply(BigDecimal.valueOf(i.cantidad())))
+                .reduce(BigDecimal.ZERO, BigDecimal::add);
+
+            // Necesitamos el pagoId y montoCobrado; los pedimos de nuevo si no los tenemos
+            UUID pagoId = pedido.pagoId();
+            String montoCobradoTexto = null;
+            if (pagoId == null) {
+                // Si no sabemos el pagoId, pedimos autorizacion de nuevo (idempotente en Pagos)
+                Mensaje pago = enviarYEsperar(pedido.id(), "pagos", Tipos.PAGO_AUTORIZAR,
+                    pedido.id().toString(),
+                    Map.of("monto", total, "metodo", pedido.metodoPago()),
+                    Tipos.PAGO_AUTORIZADO, Tipos.PAGO_RECHAZADO);
+                if (Tipos.PAGO_RECHAZADO.equals(pago.tipo())) {
+                    throw new RechazoException("pago rechazado: " + pago.datos().path("motivo").asText());
+                }
+                String texto = pago.datos().path("pagoId").asText();
+                if (!texto.isEmpty()) {
+                    pagoId = UUID.fromString(texto);
+                }
+                montoCobradoTexto = pago.datos().path("montoCobrado").asText();
+            }
+
+            Map<String, Object> solicitud = Map.of(
+                "items", pedido.items(),
+                "total", total,
+                "montoCobrado", montoCobradoTexto != null
+                    ? new java.math.BigDecimal(montoCobradoTexto)
+                    : total
+            );
+            for (int i = 1; i <= 4; i++) {
+                bus.enviarNodo("validacion-" + i, Tipos.VALIDACION_SOLICITAR, pedido.id().toString(), solicitud);
+            }
+
+            String decision = esperarDecision(pedido.id());
+            if (!Tipos.APROBAR.equals(decision)) {
+                throw new RechazoException("los validadores rechazaron");
+            }
+
+            actualizarEstado(pedido, EstadoPedido.VALIDADO, null, null, total, retomado);
+            estado = EstadoPedido.VALIDADO;
         }
 
-        actualizarEstado(pedido, EstadoPedido.PAGO_AUTORIZADO, pagoId, null, total);
-
-        // Validacion: pedir decision a los 4 validadores (seccion 7.4)
-        Map<String, Object> solicitud = Map.of(
-            "items", items,
-            "total", total,
-            "montoCobrado", pago.datos().path("montoCobrado")
-        );
-        for (int i = 1; i <= 4; i++) {
-            bus.enviarNodo("validacion-" + i, Tipos.VALIDACION_SOLICITAR, pedido.id().toString(), solicitud);
+        if (estado == EstadoPedido.VALIDADO) {
+            // Confirmar inventario (no cambia stock)
+            enviarYEsperar(pedido.id(), "inventario", Tipos.INVENTARIO_CONFIRMAR,
+                pedido.id().toString(), null, Tipos.INVENTARIO_CONFIRMADO);
+            actualizarEstado(pedido, EstadoPedido.CONFIRMADO, null, null, null, retomado);
         }
 
-        String decision = esperarDecision(pedido.id());
-        if (!Tipos.APROBAR.equals(decision)) {
-            throw new RechazoException("los validadores rechazaron");
+        // COMPENSANDO -> continuar compensacion
+        if (estado == EstadoPedido.COMPENSANDO) {
+            compensar(pedido);
+            repositorio.actualizarEstado(pedido.id(), EstadoPedido.RECHAZADO,
+                pedido.metodoPago(), null, "recuperacion: compensacion terminada", null);
+            traza(pedido, EstadoPedido.RECHAZADO, retomado);
         }
+    }
 
-        actualizarEstado(pedido, EstadoPedido.VALIDADO);
+    /** Cada 2 s: si soy coordinador, tomo pedidos de nodos caidos (seccion 7.3). */
+    private void recuperarSiSoyCoordinador() {
+        if (!eleccion.soyCoordinador()) {
+            return;
+        }
+        Set<Integer> caidos = new java.util.HashSet<>(todosLosNodos);
+        caidos.remove(yo);
+        caidos.removeAll(detector.vivos());
+        for (int caido : caidos) {
+            recuperarPedidosDeNodo(caido);
+        }
+    }
 
-        // Confirmar inventario (no cambia stock)
-        enviarYEsperar(pedido.id(), "inventario", Tipos.INVENTARIO_CONFIRMAR, pedido.id().toString(), null,
-            Tipos.INVENTARIO_CONFIRMADO);
+    /** Toma los pedidos sin terminar de un nodo caido y los reanuda en este nodo. */
+    private void recuperarPedidosDeNodo(int nodoCaido) {
+        List<Pedido> pendientes = repositorio.pedidosDeNodo(nodoCaido).stream()
+            .filter(p -> p.estado() != EstadoPedido.CONFIRMADO && p.estado() != EstadoPedido.RECHAZADO)
+            .toList();
+        for (Pedido p : pendientes) {
+            int filasCambiadas = repositorio.asignarNodoResponsable(p.id(), nodoCaido, yo);
+            if (filasCambiadas == 1) {
+                // Ganamos la carrera: este nodo ahora es responsable
+                reanudar(p);
+            }
+            // Si filasCambiadas == 0, otro nodo ya lo tomo
+        }
+    }
 
-        actualizarEstado(pedido, EstadoPedido.CONFIRMADO);
+    /** Un nodo que vuelve retoma los pedidos que todavia están a su nombre (seccion 7.3). */
+    public void retomarPedidosDeNodoVolvio(int nodoQueVuelve) {
+        if (nodoQueVuelve != yo) {
+            return;
+        }
+        List<Pedido> mios = repositorio.pedidosDeNodo(yo).stream()
+            .filter(p -> p.estado() != EstadoPedido.CONFIRMADO && p.estado() != EstadoPedido.RECHAZADO)
+            .toList();
+        for (Pedido p : mios) {
+            reanudar(p);
+        }
     }
 
     private void consultarStock(UUID pedidoId, Pedido.ItemPedido item) throws Exception {
@@ -200,7 +328,6 @@ public class ProcesadorCompra {
                 if (intento >= MAX_REINTENTOS) {
                     throw e;
                 }
-                // Reintentar el mismo comando
             }
         }
         throw new TimeoutException("agotados " + MAX_REINTENTOS + " reintentos para " + tipo);
@@ -211,8 +338,7 @@ public class ProcesadorCompra {
         CompletableFuture<Mensaje> futuro = new CompletableFuture<>();
         respuestasPendientes.put(pedidoId, futuro);
         try {
-            Mensaje m = futuro.get(TIEMPO_ESPERA.toMillis(), TimeUnit.MILLISECONDS);
-            return m;
+            return futuro.get(TIEMPO_ESPERA.toMillis(), TimeUnit.MILLISECONDS);
         } catch (TimeoutException e) {
             respuestasPendientes.remove(pedidoId, futuro);
             throw e;
@@ -220,12 +346,17 @@ public class ProcesadorCompra {
     }
 
     private void actualizarEstado(Pedido pedido, EstadoPedido estado) {
-        actualizarEstado(pedido, estado, null, null, null);
+        actualizarEstado(pedido, estado, null, null, null, false);
     }
 
-    private void actualizarEstado(Pedido pedido, EstadoPedido estado, UUID pagoId, String motivo, BigDecimal total) {
+    private void actualizarEstado(Pedido pedido, EstadoPedido estado, boolean retomado) {
+        actualizarEstado(pedido, estado, null, null, null, retomado);
+    }
+
+    private void actualizarEstado(Pedido pedido, EstadoPedido estado, UUID pagoId, String motivo,
+                                  BigDecimal total, boolean retomado) {
         repositorio.actualizarEstado(pedido.id(), estado, pedido.metodoPago(), pagoId, motivo, total);
-        traza(pedido, estado, false);
+        traza(pedido, estado, retomado);
     }
 
     /** Compensacion: libera stock y reembolsa pago si corresponde (seccion 8.1). */

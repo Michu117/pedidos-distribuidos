@@ -13,6 +13,8 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
+import ec.unl.tienda.comun.DetectorCaidas;
+import ec.unl.tienda.comun.Eleccion;
 import ec.unl.tienda.comun.bus.BusEnMemoria;
 import ec.unl.tienda.comun.provisional.RelojProvisional;
 import ec.unl.tienda.comun.simulado.InventarioSimulado;
@@ -98,6 +100,16 @@ class PedidosApplicationTest {
         @Bean
         javax.sql.DataSource dataSource() {
             return mock(javax.sql.DataSource.class);
+        }
+
+        @Bean
+        Eleccion eleccion() {
+            return mock(Eleccion.class);
+        }
+
+        @Bean
+        DetectorCaidas detectorCaidas() {
+            return mock(DetectorCaidas.class);
         }
 
         @Bean
