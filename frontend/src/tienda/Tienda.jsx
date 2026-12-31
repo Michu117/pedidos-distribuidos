@@ -1,6 +1,8 @@
 // E2: catálogo y compra. Cada compra lleva su Idempotency-Key y la conserva si hay que reintentar.
 import { useEffect, useRef, useState } from "react";
+import { Link } from "react-router-dom";
 import { get, nuevaClave, post } from "../comun/api.js";
+import { useSesion } from "../comun/sesion.jsx";
 import "./tienda.css";
 
 const METODOS = [
@@ -15,6 +17,7 @@ export default function Tienda() {
   const [productos, setProductos] = useState([]);
   const [error, setError] = useState(null);
   const [metodo, setMetodo] = useState("tarjeta-ok");
+  const { usuario } = useSesion();
   const montado = useRef(true);
 
   async function actualizar() {
@@ -42,6 +45,9 @@ export default function Tienda() {
     <>
       <h1>Tienda</h1>
       {error && <p role="alert" className="aviso error">No se pudo leer el catálogo: {error}</p>}
+      {!usuario && (
+        <p className="aviso"><Link to="/entrar" state={{ desde: "/tienda" }}>Entra o crea una cuenta</Link> para comprar.</p>
+      )}
       <label className="metodo">
         Método de pago de prueba
         <select value={metodo} onChange={(e) => setMetodo(e.target.value)}>
@@ -50,14 +56,14 @@ export default function Tienda() {
       </label>
       <ul className="productos">
         {productos.map((p) => (
-          <Producto key={p.id} producto={p} metodo={metodo} alTerminar={actualizar} />
+          <Producto key={p.id} producto={p} metodo={metodo} puedeComprar={!!usuario} alTerminar={actualizar} />
         ))}
       </ul>
     </>
   );
 }
 
-function Producto({ producto: p, metodo, alTerminar }) {
+function Producto({ producto: p, metodo, puedeComprar, alTerminar }) {
   const [cantidad, setCantidad] = useState(1);
   const [compra, setCompra] = useState(null); // { texto, tipo: "bien" | "mal" | "espera" }
   const [ocupado, setOcupado] = useState(false);
@@ -112,7 +118,7 @@ function Producto({ producto: p, metodo, alTerminar }) {
           <input type="number" min="1" max="10000" required value={cantidad}
             onChange={(e) => setCantidad(e.target.valueAsNumber || "")} />
         </label>
-        <button className="boton" disabled={ocupado || p.disponible <= 0}>
+        <button className="boton" disabled={!puedeComprar || ocupado || p.disponible <= 0}>
           {p.disponible <= 0 ? "Agotado" : "Comprar"}
         </button>
       </form>

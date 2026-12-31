@@ -83,6 +83,28 @@ h2 {
   padding: 24px 20px;
 }
 
+.cuenta {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-left: auto;
+}
+
+.cuenta button {
+  min-height: 36px;
+  padding: 6px 12px;
+  border: 1px solid #6d879f;
+  border-radius: 6px;
+  font: inherit;
+  color: #fff;
+  background: none;
+  cursor: pointer;
+}
+
+.cuenta button:hover {
+  background: #24486b;
+}
+
 /* Avisos */
 .aviso-ejemplo {
   margin: 0;
