@@ -9,6 +9,7 @@ flowchart LR
     N[Navegador] -->|REST y WebSocket| G[Gateway Nginx]
     G -->|/api/pedidos, por turnos| P[Pedidos 1 a 4]
     G -->|/api/productos| I[Inventario]
+    G -->|/api/usuarios| U[Usuarios]
     G -->|/api/monitor y /ws/monitor| M[Monitor]
     P <--> R((RabbitMQ))
     I <--> R
@@ -19,9 +20,12 @@ flowchart LR
     P --- DP[(Base de Pedidos)]
     I --- DI[(Base de Inventario)]
     C --- DC[(Base de Pagos)]
+    U --- DU[(Base de Usuarios)]
     P --- K[(Redis)]
     I --- K
 ```
+
+Usuarios no usa la mensajería: cada servicio comprueba la sesión con la clave compartida (diagrama 9).
 
 | Exchange | Qué lleva |
 |---|---|
@@ -41,7 +45,7 @@ sequenceDiagram
     participant I as Inventario
     participant C1 as Pagos
     participant V as Validadores
-    C->>G: POST /api/pedidos (Idempotency-Key)
+    C->>G: POST /api/pedidos (Idempotency-Key y cookie de sesión)
     G->>P: reenvía a un nodo
     P-->>C: 202, RECIBIDO
     P->>O: RA_REQUEST (3)
@@ -187,4 +191,26 @@ sequenceDiagram
     T->>B: OM_REENVIO APROBAR
     Note over A: APROBAR, APROBAR, RECHAZAR: aprueba
     Note over B: APROBAR en los tres: aprueba
+```
+
+## 9. Inicio de sesión
+
+```mermaid
+sequenceDiagram
+    actor C as Cliente
+    participant G as Gateway
+    participant U as Usuarios
+    participant P as Pedidos
+    C->>G: POST /api/usuarios/entrar (usuario y clave)
+    G->>U: reenvía, si no hay demasiados intentos
+    Note over U: compara la clave con BCrypt y firma la sesión
+    U-->>C: 200, cookie de sesión de 2 horas
+    C->>G: POST /api/pedidos con la cookie
+    G->>P: reenvía a un nodo
+    Note over P: comprueba la firma, sin preguntar a Usuarios
+    alt sesión válida
+        P-->>C: 202, RECIBIDO
+    else sin sesión o vencida
+        P-->>C: 401, SIN_SESION
+    end
 ```

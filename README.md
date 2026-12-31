@@ -22,7 +22,7 @@ cp .env.example .env
 docker compose up -d --build
 ```
 
-En `.env` cambia las claves antes de levantar. La primera vez tarda varios minutos, porque descarga las imágenes y compila.
+En `.env` cambia las claves antes de levantar. `ADMIN_USUARIO` y `ADMIN_CLAVE` son la cuenta con la que se entra al panel; `SESION_CLAVE` necesita al menos 32 caracteres. La primera vez tarda varios minutos, porque descarga las imágenes y compila.
 
 Comprueba que quedó bien:
 
@@ -30,7 +30,7 @@ Comprueba que quedó bien:
 docker compose ps
 ```
 
-Deben salir 17 contenedores, todos `healthy`. `rabbitmq-init` prepara las colas y termina, por eso no aparece.
+Deben salir 19 contenedores, todos `healthy`. `rabbitmq-init` prepara las colas y termina, por eso no aparece.
 
 | Página | Dirección |
 |---|---|
@@ -39,15 +39,18 @@ Deben salir 17 contenedores, todos `healthy`. `rabbitmq-init` prepara las colas 
 
 ## Probarlo
 
-1. En **Tienda**, compra un producto. Debe terminar en «confirmado» con su precio.
-2. En **Panel** se ven el coordinador, los permisos por producto, los votos de los validadores y los mensajes ordenados por Lamport.
-3. Ejecuta `docker kill pedidos-4`: a los 6 segundos coordina `pedidos-3` y la tienda sigue vendiendo. Con `docker start pedidos-4` vuelve a coordinar.
-4. Cambia el método de pago a «cobra 1,00 de menos»: los validadores rechazan el pedido y se devuelven el dinero y el stock.
+1. En **Entrar**, usa la cuenta de administrador de tu `.env`. Un cliente crea la suya en la misma página y solo ve la tienda y sus pedidos.
+2. En **Tienda**, compra un producto. Debe terminar en «confirmado» con su precio.
+3. En **Panel** se ven el coordinador, los permisos por producto, los votos de los validadores y los mensajes ordenados por Lamport.
+4. Ejecuta `docker kill pedidos-4`: a los 6 segundos coordina `pedidos-3` y la tienda sigue vendiendo. Con `docker start pedidos-4` vuelve a coordinar.
+5. Cambia el método de pago a «cobra 1,00 de menos»: los validadores rechazan el pedido y se devuelven el dinero y el stock.
 
-También se puede comprar sin la página:
+También se puede comprar sin la página. La primera orden crea una cuenta y guarda la sesión en `cookies.txt`:
 
 ```bash
-curl -X POST http://localhost:8080/api/pedidos \
+curl -c cookies.txt http://localhost:8080/api/usuarios/registro \
+  -H "Content-Type: application/json" -d '{"usuario":"ana","clave":"una-clave-larga"}'
+curl -b cookies.txt -X POST http://localhost:8080/api/pedidos \
   -H "Content-Type: application/json" -H "Idempotency-Key: prueba-1" \
   -d '{"items":[{"productoId":2,"cantidad":1}],"metodo":"tarjeta-ok"}'
 ```
@@ -82,7 +85,7 @@ npm run dev                      # pantallas con los servicios de Docker
 
 Al arrancar, cada proceso escribe qué piezas simuladas usa: `docker compose logs | grep "Piezas simuladas"`. La lista debe salir vacía, salvo en el monitor, que no tiene reloj propio.
 
-Los algoritmos se prueban sin RabbitMQ con `BusEnMemoria`, que conecta varios nodos en una misma prueba y permite perder mensajes, retrasarlos y apagar un nodo. Las pruebas de Pedidos, Inventario, Pagos y `BusRabbitTest` levantan sus bases en Docker; si está apagado, se omiten.
+Los algoritmos se prueban sin RabbitMQ con `BusEnMemoria`, que conecta varios nodos en una misma prueba y permite perder mensajes, retrasarlos y apagar un nodo. Las pruebas de Pedidos, Inventario, Pagos, Usuarios y `BusRabbitTest` levantan sus bases en Docker; si está apagado, se omiten.
 
 ### Datos de ejemplo
 
@@ -95,8 +98,8 @@ Para ver la página con esos datos, sin servicios, usa `npm run ejemplo`.
 ```
 comun/         mensajes, bus, interfaces y piezas simuladas para las pruebas
 reloj/  exclusion/  eleccion/     un algoritmo en cada una
-servicios/     pedidos, inventario, pagos, validacion y monitor
-frontend/      React: tienda, pedidos y panel
+servicios/     pedidos, inventario, pagos, validacion, monitor y usuarios
+frontend/      React: acceso, tienda, pedidos y panel
 gateway/       Nginx: sirve la página y reparte /api y /ws
 infra/         colas de RabbitMQ y tablas de PostgreSQL
 pruebas/       datos de ejemplo y scripts de medición
