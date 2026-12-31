@@ -31,6 +31,12 @@ class NoDisponible(Exception):
     """Falta una parte del sistema: la prueba no se pudo hacer, que no es lo mismo que fallar."""
 
 
+class RespuestaHttp(NoDisponible):
+    def __init__(self, texto, codigo):
+        super().__init__(texto)
+        self.codigo = codigo
+
+
 class Falla(Exception):
     """La prueba se hizo y el resultado no es el esperado."""
 
@@ -47,21 +53,48 @@ class Tienda:
         self.url = url.rstrip("/")
         self.escenario = escenario
         self.medidas = []
+        self.cookie = None
 
     def medir(self, metrica, valor, unidad, esperado="", ok=True, caso=None, repeticion=None):
         """Anota una medicion de docs/MEDICION.md. Se guarda aunque despues la prueba falle."""
         self.medidas.append({"prueba": caso, "repeticion": repeticion, "metrica": metrica, "valor": valor,
                              "unidad": unidad, "esperado": esperado, "ok": bool(ok)})
 
-    def pedir(self, metodo, ruta, cuerpo=None, encabezados=None, texto=False):
+    def entrar(self, usuario=None, clave=None):
+        """Abre la sesion con la que van las demas peticiones. Sin datos, la del administrador."""
+        if usuario is None:
+            usuario, clave = administrador(self.escenario)
+        self.credenciales = usuario, clave
+        self.abrir_sesion("entrar")
+        return self
+
+    def registrar(self, usuario, clave):
+        self.credenciales = usuario, clave
+        self.abrir_sesion("registro")
+        return self
+
+    def abrir_sesion(self, como):
+        usuario, clave = self.credenciales
+        with self.enviar("POST", f"/usuarios/{como}", {"usuario": usuario, "clave": clave}) as r:
+            self.cookie = r.headers["Set-Cookie"].split(";")[0]
+
+    def enviar(self, metodo, ruta, cuerpo=None, encabezados=None):
         datos = None if cuerpo is None else json.dumps(cuerpo).encode()
         peticion = urllib.request.Request(self.url + "/api" + ruta, datos, method=metodo, headers={
-            "Accept": "*/*", "Content-Type": "application/json", **(encabezados or {})})
+            "Accept": "*/*", "Content-Type": "application/json", **({"Cookie": self.cookie} if self.cookie else {}),
+            **(encabezados or {})})
         try:
-            with urllib.request.urlopen(peticion, timeout=20) as r:
-                contenido = r.read().decode()
+            return urllib.request.urlopen(peticion, timeout=20)
         except urllib.error.HTTPError as e:
-            raise NoDisponible(f"{metodo} {ruta} respondio HTTP {e.code}") from e
+            e.close()
+            raise RespuestaHttp(f"{metodo} {ruta} respondio HTTP {e.code}", e.code) from e
+        except OSError as e:
+            raise NoDisponible(f"{metodo} {ruta} no responde: {e}") from e
+
+    def pedir(self, metodo, ruta, cuerpo=None, encabezados=None, texto=False):
+        try:
+            with self.enviar(metodo, ruta, cuerpo, encabezados) as r:
+                contenido = r.read().decode()
         except OSError as e:
             raise NoDisponible(f"{metodo} {ruta} no responde: {e}") from e
         try:
@@ -239,6 +272,16 @@ def direccion(escenario):
     return f"http://{ip[1]}:8080"
 
 
+def administrador(escenario):
+    """Usuario y clave de la cuenta de administrador, del mismo archivo que uso el despliegue."""
+    archivo = RAIZ / (".env" if escenario == "una-pc" else ".env.distribuido")
+    texto = archivo.read_text() if archivo.exists() else ""
+    valores = [re.search(rf"^{v}=(.+)$", texto, re.M) for v in ("ADMIN_USUARIO", "ADMIN_CLAVE")]
+    if not all(valores):
+        raise NoDisponible(f"faltan ADMIN_USUARIO y ADMIN_CLAVE en {archivo.name}")
+    return tuple(v[1].strip() for v in valores)
+
+
 def commit():
     try:
         return correr("git", "rev-parse", "--short", "HEAD").strip() + (
@@ -271,7 +314,7 @@ def ejecutar(prueba, descripcion, una_vez, juntas=False):
     print(f"{prueba}: {descripcion} ({a.escenario})")
     filas, imposible = [], False
     try:
-        tienda = Tienda(a.url or direccion(a.escenario), a.escenario)
+        tienda = Tienda(a.url or direccion(a.escenario), a.escenario).entrar()
         for i in range(1, 2 if juntas else a.repeticiones + 1):
             tienda.medidas = []
             try:

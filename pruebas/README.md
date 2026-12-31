@@ -3,7 +3,7 @@
 Python 3.9 o superior, sin instalar nada. En 4 PCs se ejecutan desde **pc1**.
 
 ```bash
-python3 pruebas/todas.py                          # M1, las diez pruebas, C1 y C2, una vez
+python3 pruebas/todas.py                          # M1, las diez pruebas, C1, C2 y S1, una vez
 python3 pruebas/todas.py --repeticiones 10        # lo mismo para el informe: tarda bastante
 python3 pruebas/p06_traidor.py --repeticiones 10
 python3 pruebas/m14_m17_consenso.py --escenario router
@@ -36,9 +36,12 @@ Cada prueba termina con:
 | `c1_carga.py` | 100 pedidos con 1, 5 y 20 clientes. M2 y M3 | |
 | `c2_caida_inventario.py` | Inventario apagado 10 s con pedidos en curso. M5 | En cuatro, se apaga a mano en pc2 |
 | `c3_caida_servicios.py` | Se apaga cada contenedor, uno por uno: el resto responde y ningún pedido queda a medias | Solo en una PC. No va en `todas.py` |
+| `s1_sesion.py` | Permisos sin sesión, de cliente y de administrador. Cada cliente ve solo lo suyo. En una PC, además, se compra con `usuarios` apagado | Crea dos cuentas de prueba en cada repetición |
 | `m6_orden.py archivo.csv` | M6 sobre un CSV descargado del Monitor | |
 | `m01_contenedores.py` | M1 | |
 | `m14_m17_consenso.py` | M14 a M17: 40 casos con traidor y 10 sin traidor | |
+
+Los scripts entran con `ADMIN_USUARIO` y `ADMIN_CLAVE` de `.env`, o de `.env.distribuido` en cuatro PCs.
 
 En una PC, las caídas se provocan solas con `docker kill`. En cuatro, el script avisa qué apagar en pc4 y espera a verlo caído.
 

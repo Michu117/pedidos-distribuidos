@@ -12,7 +12,7 @@ from comun import FINALES, Falla, NoDisponible, correr, ejecutar, exigir
 CASOS = {
     "pedidos-1": "sigue", "pedidos-2": "sigue", "pedidos-3": "sigue", "pedidos-4": "sigue",
     "validacion-1": "sigue", "validacion-2": "sigue", "validacion-3": "sigue", "validacion-4": "sigue",
-    "monitor": "sigue", "redis": "sigue",
+    "monitor": "sigue", "redis": "sigue", "usuarios": "sigue", "usuarios-db": "sigue",
     "inventario": "espera", "pagos": "espera", "rabbitmq": "espera",
     "gateway": "entrada", "pedidos-db": "entrada", "inventario-db": "espera", "pagos-db": "espera",
 }

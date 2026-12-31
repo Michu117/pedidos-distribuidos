@@ -35,7 +35,7 @@ if __name__ == "__main__":
     a = argumentos(__doc__, repeticiones=5).parse_args()
     filas = []
     try:
-        tienda = Tienda(a.url or direccion(a.escenario), a.escenario)
+        tienda = Tienda(a.url or direccion(a.escenario), a.escenario).entrar()
         producto = tienda.producto()
         tienda.reiniciar(producto, 1000)
         for v in VALIDADORES:
