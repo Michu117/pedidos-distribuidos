@@ -1,4 +1,19 @@
-# Capturas de E4 (Validación, Pagos, despliegue y pruebas)
+# Capturas
+
+## Figuras del informe
+
+Tomadas el 31 de diciembre de 2026 con el sistema completo en una sola PC.
+
+| Captura | Figura | Qué muestra |
+|---|---|---|
+| `fig-2-compra-por-lamport.png` | 2 | Mensajes de una compra, ordenados por las marcas de Lamport |
+| `fig-3-tienda-sin-y-con-ricart.png` | 3 | Veinte compras de la última unidad: a la izquierda sin exclusión mutua, a la derecha con Ricart-Agrawala |
+| `fig-4-caida-de-pedidos-4.png` | 4 | Antes y después de apagar `pedidos-4`. Los pedidos `efae260b` y `4c63f681` estaban a medias en ese nodo y los terminó `pedidos-3` |
+| `fig-5-validador-traidor.png` | 5 | Votos con `validacion-4` como traidor |
+
+La figura 6 (`revisar_red.sh`) se toma en las cuatro PCs.
+
+## Capturas de E4 (Validación, Pagos, despliegue y pruebas)
 
 Tomadas el 30 de diciembre de 2026 en la rama `fabricio-dev`, antes de unir las ramas. No son mediciones: los números del informe salen de `pruebas/resultados/`.
 

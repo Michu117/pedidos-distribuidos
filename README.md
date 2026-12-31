@@ -9,7 +9,7 @@ Tienda en línea con microservicios para el proyecto final de la Unidad 2 de Sis
 | Bully | Elegir quién retoma los pedidos de un nodo caído | `eleccion/` |
 | Generales bizantinos OM(1) | Aprobar o rechazar un pedido aunque un validador mienta | `servicios/validacion/` |
 
-Todos los servicios y algoritmos son reales. El despliegue en 4 PCs está en [`deploy/README.md`](deploy/README.md) y las pruebas en [`pruebas/README.md`](pruebas/README.md).
+Todos los servicios y algoritmos son reales. El despliegue en 4 PCs está en [`deploy/README.md`](deploy/README.md) y las pruebas en [`pruebas/README.md`](pruebas/README.md). También hay un [manual técnico](docs/MANUAL.md) y [diagramas de comunicación](docs/COMUNICACION.md).
 
 ## Levantar todo en una PC
 
