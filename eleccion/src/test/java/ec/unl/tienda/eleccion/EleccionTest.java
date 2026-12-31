@@ -2,129 +2,175 @@ package ec.unl.tienda.eleccion;
 
 import static org.assertj.core.api.Assertions.assertThat;
 
+import ec.unl.tienda.comun.Tipos;
+import ec.unl.tienda.comun.Trazas;
 import ec.unl.tienda.comun.bus.BusEnMemoria;
+import ec.unl.tienda.comun.bus.FallosDeRed;
 import ec.unl.tienda.comun.provisional.RelojDePrueba;
+import java.time.Duration;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.OptionalInt;
-import java.util.concurrent.TimeUnit;
+import java.util.Set;
+import java.util.function.BooleanSupplier;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
-import org.junit.jupiter.api.Timeout;
 
-/**
- * E3 - pruebas base de Bully y DetectorLatidos con BusEnMemoria y 4 nodos.
- *
- * <p>Isaac: estas son las pruebas iniciales. Completenlas y ajustenlas según el avance de su
- * implementacion.
- */
-@Timeout(value = 60, unit = TimeUnit.SECONDS)
+/** Bully y el detector con BusEnMemoria y 4 nodos. Los tiempos son los reales divididos para 10. */
 class EleccionTest {
 
-    private static final List<Integer> NODOS = List.of(1, 2, 3, 4);
+    private static final List<Integer> TODOS = List.of(1, 2, 3, 4);
+    private static final DetectorLatidos.Tiempos LATIDOS = new DetectorLatidos.Tiempos(
+            Duration.ofMillis(100), Duration.ofMillis(400), Duration.ofMillis(400));
+    private static final Bully.Tiempos ESPERAS = new Bully.Tiempos(Duration.ofMillis(200), Duration.ofMillis(400));
 
-    private Nodos red() {
-        BusEnMemoria.Red red = new BusEnMemoria.Red();
-        RelojDePrueba reloj = new RelojDePrueba();
-        Nodos nodos = new Nodos(red);
-        for (int i : NODOS) {
-            BusEnMemoria bus = red.nodo("pedidos-" + i, reloj);
-            DetectorLatidos detector = new DetectorLatidos(bus, i, NODOS);
-            Bully bully = new Bully(bus, i, NODOS, detector);
-            nodos.agregar(i, bus, detector, bully);
+    private final BusEnMemoria.Red red = new BusEnMemoria.Red();
+    private final RelojDePrueba reloj = new RelojDePrueba();
+    private final Map<Integer, FallosDeRed> fallos = new HashMap<>();
+    private final Map<Integer, DetectorLatidos> detectores = new HashMap<>();
+    private final Map<Integer, Bully> nodos = new HashMap<>();
+
+    private void arrancar(int... ids) {
+        for (int i : ids) {
+            FallosDeRed f = new FallosDeRed();
+            fallos.put(i, f);
+            armar(i, red.nodo("pedidos-" + i, reloj, f));
         }
-        return nodos;
     }
 
-    private static OptionalInt coordinadorDe(Nodos nodos, int nodo) {
-        return nodos.bully(nodo).coordinador();
+    private void armar(int i, BusEnMemoria bus) {
+        DetectorLatidos detector = new DetectorLatidos(bus, i, TODOS, LATIDOS);
+        Bully bully = new Bully(bus, i, TODOS, detector, ESPERAS);
+        detector.anunciar(bully::coordinador);
+        detectores.put(i, detector);
+        nodos.put(i, bully);
+    }
+
+    /** docker kill: el proceso pierde su memoria. */
+    private void matar(int i) {
+        red.caer("pedidos-" + i);
+        nodos.remove(i).close();
+        detectores.remove(i).close();
+    }
+
+    private void revivir(int i) {
+        red.reiniciar("pedidos-" + i, reloj, bus -> armar(i, bus));
+    }
+
+    private boolean todosReconocen(int coordinador) {
+        return nodos.values().stream().allMatch(b -> b.coordinador().equals(OptionalInt.of(coordinador)));
+    }
+
+    private static void esperar(String que, BooleanSupplier condicion) throws InterruptedException {
+        long fin = System.nanoTime() + Duration.ofSeconds(10).toNanos();
+        while (!condicion.getAsBoolean()) {
+            assertThat(System.nanoTime()).as(que).isLessThan(fin);
+            Thread.sleep(10);
+        }
+    }
+
+    @AfterEach
+    void cerrar() {
+        nodos.values().forEach(Bully::close);
+        detectores.values().forEach(DetectorLatidos::close);
+        red.close();
     }
 
     @Test
-    void seEstabilizaUnCoordinador() throws InterruptedException {
-        try (Nodos nodos = red()) {
-            esperar(() -> {
-                for (int i : NODOS) {
-                    OptionalInt c = coordinadorDe(nodos, i);
-                    if (c.isEmpty() || c.getAsInt() != 4) {
-                        return false;
-                    }
-                }
-                return true;
-            }, "todos reconocen al coordinador 4");
-
-            for (int i : NODOS) {
-                assertThat(coordinadorDe(nodos, i)).hasValue(4);
-            }
-        }
+    void alArrancarCoordinaElCuatro() throws Exception {
+        arrancar(1, 2, 3, 4);
+        esperar("todos reconocen al 4", () -> todosReconocen(4));
+        assertThat(nodos.get(4).soyCoordinador()).isTrue();
+        assertThat(nodos.get(1).soyCoordinador()).isFalse();
     }
 
     @Test
-    void caeElCoordinadorYEligenAlSiguiente() throws InterruptedException {
-        try (Nodos nodos = red()) {
-            esperar(() -> coordinadorDe(nodos, 1).isPresent()
-                    && coordinadorDe(nodos, 1).getAsInt() == 4, "coordinador inicial es 4");
-
-            nodos.red().caer("pedidos-4");
-            esperar(() -> {
-                for (int i : List.of(1, 2, 3)) {
-                    OptionalInt c = coordinadorDe(nodos, i);
-                    if (c.isEmpty() || c.getAsInt() != 3) {
-                        return false;
-                    }
-                }
-                return true;
-            }, "despues de caer el 4, el coordinador es el 3");
-
-            for (int i : List.of(1, 2, 3)) {
-                assertThat(coordinadorDe(nodos, i)).hasValue(3);
-            }
-        }
+    void conCoordinadorNoSeRepitenElecciones() throws Exception {
+        arrancar(1, 2, 3, 4);
+        esperar("todos reconocen al 4", () -> todosReconocen(4));
+        Thread.sleep(300);
+        int antes = red.mensajes(Tipos.BULLY_COORDINATOR).size();
+        Thread.sleep(1500);
+        assertThat(red.mensajes(Tipos.BULLY_COORDINATOR)).hasSize(antes);
     }
 
-    private static void esperar(Condicion condicion, String mensaje) throws InterruptedException {
-        long limite = System.currentTimeMillis() + 30000;
-        while (System.currentTimeMillis() < limite) {
-            if (condicion.cumple()) {
-                return;
-            }
-            Thread.sleep(200);
-        }
-        throw new AssertionError("Tiempo de espera agotado: " + mensaje);
+    @Test
+    void siCaeElCuatroLosDemasReconocenAlTres() throws Exception {
+        arrancar(1, 2, 3, 4);
+        esperar("todos reconocen al 4", () -> todosReconocen(4));
+        int antes = red.trazas(Trazas.COORDINADOR).size();
+        matar(4);
+        esperar("todos reconocen al 3", () -> todosReconocen(3));
+
+        // Nadie menor llego a declararse: el 1 y el 2 recibieron OK
+        assertThat(red.trazas(Trazas.COORDINADOR).stream().skip(antes)
+                .map(m -> m.datos().path("detalle").path("coordinador").asInt())).containsOnly(3);
+        assertThat(red.mensajes(Tipos.BULLY_OK)).isNotEmpty().allSatisfy(m ->
+                assertThat(Nodos.numero(m.origen())).isGreaterThan(Nodos.numero(m.destino())));
+        assertThat(detectores.get(1).vivos()).isEqualTo(Set.of(2, 3));
+        assertThat(red.trazas(Trazas.NODO_CAIDO)).hasSize(3);
+        // Quien inicia la eleccion espera los OK antes de declararse
+        assertThat(red.trazas(Trazas.COORDINADOR).stream().skip(antes)
+                .filter(m -> m.origen().equals("pedidos-3")).findFirst().orElseThrow()
+                .datos().path("detalle").path("eleccionMs").asLong()).isGreaterThanOrEqualTo(200);
     }
 
-    @FunctionalInterface
-    private interface Condicion {
-        boolean cumple();
+    @Test
+    void siVuelveElCuatroRecuperaLaCoordinacion() throws Exception {
+        arrancar(1, 2, 3, 4);
+        esperar("todos reconocen al 4", () -> todosReconocen(4));
+        matar(4);
+        esperar("todos reconocen al 3", () -> todosReconocen(3));
+
+        long inicio = System.nanoTime();
+        revivir(4);
+        esperar("todos reconocen al 4 otra vez", () -> todosReconocen(4));
+        assertThat(Duration.ofNanos(System.nanoTime() - inicio)).isGreaterThanOrEqualTo(LATIDOS.ingreso());
+        assertThat(red.trazas(Trazas.NODO_VUELVE)).hasSize(3);
     }
 
-    private static final class Nodos implements AutoCloseable {
-        private final BusEnMemoria.Red red;
-        private final java.util.Map<Integer, BusEnMemoria> buses = new java.util.HashMap<>();
-        private final java.util.Map<Integer, DetectorLatidos> detectores = new java.util.HashMap<>();
-        private final java.util.Map<Integer, Bully> bullies = new java.util.HashMap<>();
+    @Test
+    void siCaenElCuatroYElTresQuedaElDos() throws Exception {
+        arrancar(1, 2, 3, 4);
+        esperar("todos reconocen al 4", () -> todosReconocen(4));
+        matar(4);
+        matar(3);
+        esperar("todos reconocen al 2", () -> todosReconocen(2));
+    }
 
-        Nodos(BusEnMemoria.Red red) {
-            this.red = red;
-        }
+    @Test
+    void elUltimoNodoVivoCoordina() throws Exception {
+        arrancar(1);
+        esperar("el 1 se queda solo", () -> todosReconocen(1));
+    }
 
-        void agregar(int id, BusEnMemoria bus, DetectorLatidos detector, Bully bully) {
-            buses.put(id, bus);
-            detectores.put(id, detector);
-            bullies.put(id, bully);
-        }
+    @Test
+    void unLatidoCorrigeElAnuncioPerdido() throws Exception {
+        arrancar(1, 2, 3, 4);
+        // El 4 pierde todos sus BULLY_*, pero no sus latidos
+        fallos.get(4).configurar(1, 0);
+        esperar("todos reconocen al 4", () -> todosReconocen(4));
+        assertThat(red.mensajes(Tipos.BULLY_COORDINATOR)).noneMatch(m -> m.origen().equals("pedidos-4"));
+    }
 
-        BusEnMemoria.Red red() {
-            return red;
-        }
+    @Test
+    void conVeintePorCientoDePerdidaQuedaUnSoloCoordinador() throws Exception {
+        arrancar(1, 2, 3, 4);
+        fallos.values().forEach(f -> f.configurar(0.2, 0));
+        esperar("todos reconocen al 4", () -> todosReconocen(4));
+        matar(4);
+        esperar("todos reconocen al 3", () -> todosReconocen(3));
+        Thread.sleep(500);
+        assertThat(todosReconocen(3)).isTrue();
+    }
 
-        Bully bully(int id) {
-            return bullies.get(id);
-        }
-
-        @Override
-        public void close() {
-            bullies.values().forEach(Bully::cerrar);
-            detectores.values().forEach(DetectorLatidos::cerrar);
-            buses.values().forEach(BusEnMemoria::close);
-        }
+    @Test
+    void variosNodosInicianALaVezYQuedaUno() throws Exception {
+        arrancar(1, 2, 3); // sin el 4, los tres empiezan al terminar su ingreso
+        esperar("todos reconocen al 3", () -> todosReconocen(3));
+        Thread.sleep(500);
+        assertThat(todosReconocen(3)).isTrue();
+        assertThat(nodos.values().stream().filter(Bully::soyCoordinador)).hasSize(1);
     }
 }

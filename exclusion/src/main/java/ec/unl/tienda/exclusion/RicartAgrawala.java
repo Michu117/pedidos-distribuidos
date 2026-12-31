@@ -93,6 +93,9 @@ public class RicartAgrawala implements ExclusionMutua, AutoCloseable {
                 r.pendientes.clear();
                 r.pendientes.addAll(detector.vivos());
                 destinos = List.copyOf(r.pendientes);
+                if (destinos.isEmpty()) {
+                    r.estado = Estado.HELD; // no queda nadie a quien pedir permiso
+                }
             } finally {
                 candado.unlock();
             }
@@ -127,6 +130,11 @@ public class RicartAgrawala implements ExclusionMutua, AutoCloseable {
                 candado.lock();
                 try {
                     if (ts >= 0) {
+                        // Si fallo despues de obtener el permiso, tambien se devuelve
+                        if (r.estado == Estado.HELD) {
+                            r.estado = Estado.RELEASED;
+                            responderDiferidos(r);
+                        }
                         liberarEspera(r, ts);
                     }
                 } finally {
@@ -148,9 +156,14 @@ public class RicartAgrawala implements ExclusionMutua, AutoCloseable {
         candado.lock();
         try {
             if (r.estado == Estado.HELD) {
-                bus.traza(Trazas.SALE_SC, null, new Trazas.SaleSc(nombre, r.tsSolicitud));
-                responderDiferidos(r);
+                // Pase lo que pase con RabbitMQ, el permiso se suelta
                 r.estado = Estado.RELEASED;
+                try {
+                    bus.traza(Trazas.SALE_SC, null, new Trazas.SaleSc(nombre, r.tsSolicitud));
+                } catch (RuntimeException e) {
+                    log.warn("No salio SALE_SC de {}: {}", nombre, e.toString());
+                }
+                responderDiferidos(r);
             }
         } finally {
             candado.unlock();
@@ -265,7 +278,11 @@ public class RicartAgrawala implements ExclusionMutua, AutoCloseable {
         try {
             for (Recurso r : recursos.values()) {
                 if (r.estado == Estado.WANTED && r.pendientes.add(nodo)) {
-                    enviarSolicitud(List.of(nodo), r.nombre, r.tsSolicitud);
+                    try {
+                        enviarSolicitud(List.of(nodo), r.nombre, r.tsSolicitud);
+                    } catch (RuntimeException e) {
+                        log.warn("No salio RA_REQUEST a pedidos-{}: {}", nodo, e.toString());
+                    }
                 }
             }
         } finally {
@@ -307,7 +324,12 @@ public class RicartAgrawala implements ExclusionMutua, AutoCloseable {
         Map<Integer, Long> copia = new HashMap<>(r.diferidos);
         r.diferidos.clear();
         for (Map.Entry<Integer, Long> e : copia.entrySet()) {
-            enviarRespuesta(e.getKey(), r.nombre, e.getValue());
+            try {
+                enviarRespuesta(e.getKey(), r.nombre, e.getValue());
+            } catch (RuntimeException ex) {
+                // El otro nodo repite su REQUEST cada segundo y entonces se le responde
+                log.warn("No salio RA_REPLY a pedidos-{}: {}", e.getKey(), ex.toString());
+            }
         }
     }
 
