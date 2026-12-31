@@ -109,11 +109,6 @@ h2 {
   display: none;
 }
 
-.pendiente {
-  margin: 0 0 12px;
-  font-size: 0.9rem;
-  color: var(--espera);
-}
 
 .suave {
   color: var(--suave);
