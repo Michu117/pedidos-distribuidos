@@ -292,8 +292,9 @@ def commit():
 
 def guardar(nombre, escenario, filas):
     """filas: dicts con prueba, repeticion, metrica, valor, unidad, esperado y ok (bool)."""
-    RESULTADOS.mkdir(parents=True, exist_ok=True)
-    ruta = RESULTADOS / f"{nombre}_{escenario}_{datetime.datetime.now():%Y%m%d-%H%M%S}.csv"
+    carpeta = RESULTADOS / escenario   # una carpeta por escenario: una-pc, tailscale o router
+    carpeta.mkdir(parents=True, exist_ok=True)
+    ruta = carpeta / f"{nombre}_{escenario}_{datetime.datetime.now():%Y%m%d-%H%M%S}.csv"
     version = commit()
     with ruta.open("w", newline="", encoding="utf-8") as f:
         salida = csv.DictWriter(f, COLUMNAS, lineterminator="\n")

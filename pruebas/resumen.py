@@ -20,7 +20,7 @@ def cifra(n):
 
 def leer(carpeta):
     grupos = defaultdict(list)
-    for ruta in sorted(carpeta.glob("*.csv")):
+    for ruta in sorted(carpeta.rglob("*.csv")):
         with ruta.open(encoding="utf-8", newline="") as f:
             lector = csv.DictReader(f)
             if lector.fieldnames != COLUMNAS:
@@ -36,7 +36,7 @@ def leer(carpeta):
 
 def tabla(grupos):
     lineas = ["# Resumen de resultados", "",
-              "Lo genera `python3 pruebas/resumen.py` a partir de los CSV de esta carpeta. No se edita a mano.", "",
+              "Lo genera `python3 pruebas/resumen.py` a partir de los CSV de `una-pc/`, `tailscale/` y `router/`. No se edita a mano.", "",
               "| Métrica | Prueba | Escenario | Casos | Mediana | Mínimo | Máximo | Unidad | Esperado | Cumplen | Commit |",
               "|---|---|---|---:|---:|---:|---:|---|---|---:|---|"]
     for clave in sorted(grupos, key=lambda c: (natural(c[0]), natural(c[1]), c[2:])):

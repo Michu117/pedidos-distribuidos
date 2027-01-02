@@ -45,4 +45,4 @@ Los scripts entran con `ADMIN_USUARIO` y `ADMIN_CLAVE` de `.env`, o de `.env.dis
 
 En una PC, las caídas se provocan solas con `docker kill`. En cuatro, el script avisa qué apagar en pc4 y espera a verlo caído.
 
-Los CSV de `resultados/` salen de ejecuciones reales. No se editan ni se rellenan a mano.
+Los CSV se guardan en una carpeta por escenario: `resultados/una-pc/`, `resultados/tailscale/` y `resultados/router/`. Salen de ejecuciones reales. No se editan ni se rellenan a mano.

@@ -1,6 +1,6 @@
 # Resumen de resultados
 
-Lo genera `python3 pruebas/resumen.py` a partir de los CSV de esta carpeta. No se edita a mano.
+Lo genera `python3 pruebas/resumen.py` a partir de los CSV de `una-pc/`, `tailscale/` y `router/`. No se edita a mano.
 
 | Métrica | Prueba | Escenario | Casos | Mediana | Mínimo | Máximo | Unidad | Esperado | Cumplen | Commit |
 |---|---|---|---:|---:|---:|---:|---|---|---:|---|
