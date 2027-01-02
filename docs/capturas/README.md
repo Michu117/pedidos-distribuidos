@@ -2,16 +2,26 @@
 
 ## Figuras del informe
 
-Tomadas el 31 de diciembre de 2026 con el sistema completo en una sola PC.
+Tomadas el 1 de enero de 2027 con el sistema repartido en las cuatro PCs, unidas por Tailscale.
 
 | Captura | Figura | Qué muestra |
+|---|---|---|
+| `tailscale-fig-2-compra-por-lamport.png` | 2 | Primeros mensajes de una compra, ordenados por las marcas de Lamport |
+| `tailscale-fig-3-tienda-sin-y-con-ricart.png` | 3 | Veinte compras de la última unidad: a la izquierda sin exclusión mutua, a la derecha con Ricart-Agrawala |
+| `tailscale-fig-4-caida-de-pedidos-4.png` | 4 | Antes y después de apagar `pedidos-4`. El pedido `40cf6fce` quedó a medias en ese nodo y lo terminó `pedidos-3` |
+| `tailscale-fig-5-validador-traidor.png` | 5 | Votos con `validacion-4` como traidor |
+| `tailscale-fig-6-revisar-red.png` | 6 | Texto de `deploy/revisar_red.sh tailscale`, 21 de 21, dibujado como terminal |
+
+## Las mismas pantallas en una sola PC
+
+Tomadas el 31 de diciembre de 2026 con el sistema completo en una sola PC.
+
+| Captura | Equivale a la figura | Qué muestra |
 |---|---|---|
 | `fig-2-compra-por-lamport.png` | 2 | Mensajes de una compra, ordenados por las marcas de Lamport |
 | `fig-3-tienda-sin-y-con-ricart.png` | 3 | Veinte compras de la última unidad: a la izquierda sin exclusión mutua, a la derecha con Ricart-Agrawala |
 | `fig-4-caida-de-pedidos-4.png` | 4 | Antes y después de apagar `pedidos-4`. Los pedidos `efae260b` y `4c63f681` estaban a medias en ese nodo y los terminó `pedidos-3` |
 | `fig-5-validador-traidor.png` | 5 | Votos con `validacion-4` como traidor |
-
-La figura 6 (`revisar_red.sh`) se toma en las cuatro PCs.
 
 ## Inicio de sesión
 

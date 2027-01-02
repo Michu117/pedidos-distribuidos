@@ -1,0 +1,11 @@
+prueba,repeticion,escenario,commit,metrica,valor,unidad,esperado,ok
+P10,1,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,2,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,3,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,4,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,5,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,6,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,7,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,8,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,9,tailscale,17e0ccf,resultado,1,paso,1,si
+P10,10,tailscale,17e0ccf,resultado,0,paso,1,no
